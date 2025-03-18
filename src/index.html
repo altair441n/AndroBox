@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AndroBox - Android 工具箱</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.6;
+      color: #333;
+      background-color: #f8f9fa;
+      padding: 20px;
+    }
+    
+    .dark-mode {
+      background-color: #222;
+      color: #eee;
+    }
+    
+    .dark-mode .card {
+      background-color: #333;
+      color: #eee;
+      border-color: #444;
+    }
+    
+    .dark-mode .btn-primary {
+      background-color: #0069d9;
+    }
+    
+    .dark-mode .btn-success {
+      background-color: #28a745;
+    }
+    
+    .dark-mode .btn-danger {
+      background-color: #dc3545;
+    }
+    
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    
+    h1, h2, h3 {
+      margin-bottom: 15px;
+    }
+    
+    .card {
+      background-color: #fff;
+      border-radius: 5px;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    
+    .alert {
+      padding: 10px 15px;
+      border-radius: 5px;
+      margin-bottom: 15px;
+    }
+    
+    .alert-danger {
+      background-color: #f8d7da;
+      color: #721c24;
+      border: 1px solid #f5c6cb;
+    }
+    
+    .alert-success {
+      background-color: #d4edda;
+      color: #155724;
+      border: 1px solid #c3e6cb;
+    }
+    
+    .alert-warning {
+      background-color: #fff3cd;
+      color: #856404;
+      border: 1px solid #ffeeba;
+    }
+    
+    .btn {
+      display: inline-block;
+      font-weight: 400;
+      text-align: center;
+      white-space: nowrap;
+      vertical-align: middle;
+      user-select: none;
+      border: 1px solid transparent;
+      padding: 0.375rem 0.75rem;
+      font-size: 1rem;
+      line-height: 1.5;
+      border-radius: 0.25rem;
+      cursor: pointer;
+      transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out, border-color 0.15s ease-in-out;
+      margin-right: 5px;
+      margin-bottom: 5px;
+    }
+    
+    .btn-primary {
+      color: #fff;
+      background-color: #007bff;
+      border-color: #007bff;
+    }
+    
+    .btn-success {
+      color: #fff;
+      background-color: #28a745;
+      border-color: #28a745;
+    }
+    
+    .btn-danger {
+      color: #fff;
+      background-color: #dc3545;
+      border-color: #dc3545;
+    }
+    
+    .form-group {
+      margin-bottom: 15px;
+    }
+    
+    label {
+      display: block;
+      margin-bottom: 5px;
+    }
+    
+    input, select {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid #ced4da;
+      border-radius: 4px;
+      font-size: 16px;
+    }
+    
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 15px;
+    }
+    
+    table, th, td {
+      border: 1px solid #ddd;
+    }
+    
+    th, td {
+      padding: 12px;
+      text-align: left;
+    }
+    
+    th {
+      background-color: #f2f2f2;
+    }
+    
+    .dark-mode th {
+      background-color: #444;
+    }
+    
+    .tab-container {
+      margin-bottom: 20px;
+    }
+    
+    .tab-buttons {
+      display: flex;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #ddd;
+    }
+    
+    .dark-mode .tab-buttons {
+      border-bottom: 1px solid #444;
+    }
+    
+    .tab-button {
+      padding: 10px 15px;
+      cursor: pointer;
+      background-color: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      margin-right: 5px;
+      color: #333;
+    }
+    
+    .dark-mode .tab-button {
+      color: #eee;
+    }
+    
+    .tab-button.active {
+      border-bottom: 2px solid #007bff;
+      font-weight: bold;
+    }
+    
+    .tab-content {
+      display: none;
+    }
+    
+    .tab-content.active {
+      display: block;
+    }
+    
+    .permission-list {
+      max-height: 200px;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+      padding: 10px;
+      border-radius: 4px;
+    }
+    
+    .permission-item {
+      margin-bottom: 5px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid #eee;
+    }
+    
+    .dark-mode .permission-item {
+      border-bottom: 1px solid #444;
+    }
+    
+    .device-list {
+      margin-bottom: 15px;
+    }
+    
+    .device-item {
+      padding: 15px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      margin-bottom: 10px;
+      background-color: #fff;
+    }
+    
+    .dark-mode .device-item {
+      background-color: #333;
+      border-color: #444;
+    }
+    
+    .device-info {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+    }
+    
+    .device-info-item {
+      padding: 8px;
+      background-color: #f8f9fa;
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .dark-mode .device-info-item {
+      background-color: #444;
+    }
+    
+    .device-info-label {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 4px;
+    }
+    
+    .dark-mode .device-info-label {
+      color: #aaa;
+    }
+    
+    .device-info-value {
+      font-size: 14px;
+      font-weight: 500;
+    }
+    
+    .device-status {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 12px;
+      margin-left: 8px;
+    }
+    
+    .device-status.device {
+      background-color: #28a745;
+      color: white;
+    }
+    
+    .device-status.unauthorized {
+      background-color: #dc3545;
+      color: white;
+    }
+    
+    .device-status.offline {
+      background-color: #6c757d;
+      color: white;
+    }
+    
+    .loading {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 3px solid rgba(0, 0, 0, 0.3);
+      border-radius: 50%;
+      border-top-color: #007bff;
+      animation: spin 1s ease-in-out infinite;
+      margin-right: 10px;
+    }
+    
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    
+    .command-output {
+      background-color: #f8f9fa;
+      padding: 15px;
+      border-radius: 4px;
+      font-family: monospace;
+      white-space: pre-wrap;
+      margin-top: 10px;
+      max-height: 300px;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+    }
+    
+    .dark-mode .command-output {
+      background-color: #444;
+      border-color: #555;
+    }
+    
+    .apk-header {
+      display: flex;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    
+    .apk-basic-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    
+    .apk-basic-info h4 {
+      margin: 0 0 8px 0;
+      font-size: 18px;
+    }
+    
+    .apk-basic-info p {
+      margin: 0 0 8px 0;
+      color: #666;
+      font-size: 14px;
+    }
+    
+    .apk-basic-info p:last-child {
+      margin-bottom: 0;
+    }
+    
+    .dark-mode .apk-basic-info p {
+      color: #aaa;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: #333;
+      color: white;
+      padding: 12px 24px;
+      border-radius: 4px;
+      z-index: 1000;
+      opacity: 0;
+      transition: opacity 0.3s ease-in-out;
+      max-width: 90%;
+      width: auto;
+      display: inline-block;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+
+    .dark-mode .toast {
+      background-color: #666;
+    }
+
+    .help-icon {
+      display: inline-block;
+      width: 18px;
+      height: 18px;
+      line-height: 18px;
+      text-align: center;
+      background-color: #f8f9fa;
+      color: #6c757d;
+      border-radius: 50%;
+      font-size: 14px;
+      margin-left: 8px;
+      position: relative;
+      border: 1px solid #dee2e6;
+      font-weight: 500;
+    }
+
+    .dark-mode .help-icon {
+      background-color: #444;
+      color: #aaa;
+      border-color: #555;
+    }
+
+    .help-icon:hover {
+      background-color: #e9ecef;
+      color: #495057;
+    }
+
+    .dark-mode .help-icon:hover {
+      background-color: #555;
+      color: #fff;
+    }
+
+    .help-tooltip {
+      display: none;
+      position: absolute;
+      top: 50%;
+      left: 100%;
+      transform: translateY(-50%);
+      background-color: #333;
+      color: white;
+      padding: 12px 16px;
+      border-radius: 4px;
+      font-size: 13px;
+      white-space: pre-line;
+      margin-left: 8px;
+      z-index: 1000;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+      min-width: 500px;
+      text-align: left;
+      line-height: 1.6;
+    }
+
+    .help-tooltip::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: -8px;
+      transform: translateY(-50%);
+      border-width: 8px;
+      border-style: solid;
+      border-color: transparent #333 transparent transparent;
+    }
+
+    .help-icon:hover .help-tooltip {
+      display: block;
+    }
+
+    .dark-mode .help-tooltip {
+      background-color: #666;
+    }
+
+    .dark-mode .help-tooltip::after {
+      border-color: transparent #666 transparent transparent;
+    }
+
+    .signature-value {
+      max-width: 100%;
+      overflow-x: auto;
+      white-space: nowrap;
+      padding: 4px 0;
+      scrollbar-width: thin;
+      scrollbar-color: #888 #f1f1f1;
+    }
+
+    .signature-value::-webkit-scrollbar {
+      height: 6px;
+    }
+
+    .signature-value::-webkit-scrollbar-track {
+      background: #f1f1f1;
+      border-radius: 3px;
+    }
+
+    .signature-value::-webkit-scrollbar-thumb {
+      background: #888;
+      border-radius: 3px;
+    }
+
+    .signature-value::-webkit-scrollbar-thumb:hover {
+      background: #555;
+    }
+
+    .dark-mode .signature-value::-webkit-scrollbar-track {
+      background: #444;
+    }
+
+    .dark-mode .signature-value::-webkit-scrollbar-thumb {
+      background: #666;
+    }
+
+    .dark-mode .signature-value::-webkit-scrollbar-thumb:hover {
+      background: #888;
+    }
+
+    .signature-cell {
+      max-width: 0;
+      overflow-x: auto;
+      white-space: nowrap;
+      padding: 12px !important;
+    }
+
+    td::-webkit-scrollbar {
+      height: 6px;
+    }
+
+    td::-webkit-scrollbar-track {
+      background: #f1f1f1;
+      border-radius: 3px;
+    }
+
+    td::-webkit-scrollbar-thumb {
+      background: #888;
+      border-radius: 3px;
+    }
+
+    td::-webkit-scrollbar-thumb:hover {
+      background: #555;
+    }
+
+    .dark-mode td::-webkit-scrollbar-track {
+      background: #444;
+    }
+
+    .dark-mode td::-webkit-scrollbar-thumb {
+      background: #666;
+    }
+
+    .dark-mode td::-webkit-scrollbar-thumb:hover {
+      background: #888;
+    }
+
+    /* 添加安装中按钮样式 */
+    .btn-installing {
+      background-color: #dc3545 !important;
+      border-color: #dc3545 !important;
+      color: white !important;
+      cursor: not-allowed;
+    }
+    
+    .dark-mode .btn-installing {
+      background-color: #bd2130 !important;
+      border-color: #bd2130 !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="tab-container">
+      <div class="tab-buttons">
+        <button class="tab-button active" data-tab="install-apk">安装 APK</button>
+        <button class="tab-button" data-tab="analyze-apk">分析 APK</button>
+        <button class="tab-button" data-tab="devices">设备信息</button>
+        <button class="tab-button" data-tab="settings">设置</button>
+      </div>
+      
+      <!-- 安装 APK -->
+      <div id="install-apk" class="tab-content active">
+        <div class="card">
+          <h2>安装 APK</h2>
+          <p>选择 APK 文件后将自动安装到已连接的设备。</p>
+          
+          <div class="form-group">
+            <label for="install-apk-file">选择 APK 文件：</label>
+            <input type="file" id="install-apk-file" accept=".apk">
+          </div>
+          
+          <div id="install-output" class="command-output" style="display: none;"></div>
+        </div>
+      </div>
+      
+      <!-- 分析 APK -->
+      <div id="analyze-apk" class="tab-content">
+        <div class="card">
+          <h2>分析 APK</h2>
+          <p>选择 APK 文件后将自动分析详细信息。</p>
+          
+          <div class="form-group">
+            <label for="analyze-apk-file">选择 APK 文件：</label>
+            <input type="file" id="analyze-apk-file" accept=".apk">
+          </div>
+          
+          <div id="apk-info" style="display: none;">
+            <h3>APK 信息</h3>
+            <table>
+              <tr>
+                <td>应用名称</td>
+                <td id="apk-name"></td>
+              </tr>
+              <tr>
+                <td>包名</td>
+                <td id="apk-package"></td>
+              </tr>
+              <tr>
+                <td>版本</td>
+                <td id="apk-version"></td>
+              </tr>
+              <tr>
+                <td>版本号</td>
+                <td id="apk-version-code"></td>
+              </tr>
+              <tr>
+                <td>最低 SDK 版本</td>
+                <td id="apk-sdk"></td>
+              </tr>
+              <tr>
+                <td>目标 SDK 版本</td>
+                <td id="apk-target-sdk"></td>
+              </tr>
+              <tr>
+                <td>文件大小</td>
+                <td id="apk-size"></td>
+              </tr>
+            </table>
+            
+            <h3>APK 签名信息</h3>
+            <table>
+              <tr>
+                <td style="width: 80px; min-width: 80px;">MD5</td>
+                <td class="signature-cell">
+                  <span id="apk-signature-md5"></span>
+                </td>
+              </tr>
+              <tr>
+                <td style="width: 80px; min-width: 80px;">SHA1</td>
+                <td class="signature-cell">
+                  <span id="apk-signature-sha1"></span>
+                </td>
+              </tr>
+              <tr>
+                <td style="width: 80px; min-width: 80px;">SHA256</td>
+                <td class="signature-cell">
+                  <span id="apk-signature-sha256"></span>
+                </td>
+              </tr>
+            </table>
+            
+            <h3>权限列表</h3>
+            <div id="apk-permissions" class="permission-list"></div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 设备信息 -->
+      <div id="devices" class="tab-content">
+        <div class="card">
+          <h2>设备信息</h2>
+          <p>查看已连接的 Android 设备信息。</p>
+          
+          <div id="device-list" class="device-list">
+            <div class="alert alert-warning">正在加载设备列表...</div>
+          </div>
+          
+          <button id="refresh-devices" class="btn btn-primary">刷新设备列表</button>
+        </div>
+      </div>
+      
+      <!-- 设置 -->
+      <div id="settings" class="tab-content">
+        <div class="card">
+          <h2>设置</h2>
+          
+          <div class="form-group">
+            <label for="adb-path">
+              ADB 路径：
+              <span class="help-icon">
+                ?
+                <div class="help-tooltip">ADB 路径说明：
+macOS: /usr/local/bin/adb 或 ~/Library/Android/sdk/platform-tools/adb
+Windows: C:\Users\[用户名]\AppData\Local\Android\Sdk\platform-tools\adb.exe
+Linux: /usr/bin/adb 或 ~/Android/Sdk/platform-tools/adb</div>
+              </span>
+            </label>
+            <input type="text" id="adb-path" placeholder="例如：/usr/local/bin/adb">
+          </div>
+          
+          <div id="adb-status" class="alert alert-warning">
+            正在检查 ADB 环境...
+          </div>
+          
+          <div class="form-group" style="margin-top: 30px;">
+            <label for="aapt-path">
+              AAPT 路径：
+              <span class="help-icon">
+                ?
+                <div class="help-tooltip">AAPT 路径说明：
+macOS: /usr/local/bin/aapt 或 ~/Library/Android/sdk/build-tools/[版本]/aapt
+Windows: C:\Users\[用户名]\AppData\Local\Android\Sdk\build-tools\[版本]\aapt.exe
+Linux: /usr/bin/aapt 或 ~/Android/Sdk/build-tools/[版本]/aapt</div>
+              </span>
+            </label>
+            <input type="text" id="aapt-path" placeholder="例如：/usr/local/bin/aapt">
+          </div>
+          
+          <div id="aapt-status" class="alert alert-warning">
+            正在检查 AAPT 环境...
+          </div>
+          
+          <button id="save-settings" class="btn btn-primary">保存设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <script type="module">
+    // 导入函数
+    import { 
+      initDarkMode, 
+      initTabs, 
+      showLoading, 
+      removeLoading, 
+      showError, 
+      showToast, 
+      formatHash,
+      switchToTab,
+      toggleSignatureFormat,
+      copySignature
+    } from './utils.js';
+    
+    // 初始化深色模式
+    initDarkMode();
+    
+    // 初始化标签页
+    initTabs();
+    
+    // 添加到 window 对象，以便在 HTML 中访问
+    window.toggleSignatureFormat = toggleSignatureFormat;
+    window.copySignature = copySignature;
+    
+    // 检查 ADB 状态
+    function checkAdbStatus() {
+      const adbStatus = document.getElementById('adb-status');
+      showLoading(adbStatus, '正在检查 ADB 环境...');
+      
+      const result = window.androbox.checkAdbInPath();
+      
+      if (result.installed) {
+        adbStatus.innerHTML = `<strong>ADB 已安装!</strong> 版本: ${result.version}`;
+        adbStatus.className = 'alert alert-success';
+      } else {
+        adbStatus.innerHTML = `<strong>ADB 未安装或未添加到环境变量!</strong> 请在设置中配置 ADB 路径。`;
+        adbStatus.className = 'alert alert-danger';
+      }
+    }
+    
+    // 检查 AAPT 状态
+    function checkAaptStatus() {
+      const aaptStatus = document.getElementById('aapt-status');
+      showLoading(aaptStatus, '正在检查 AAPT 环境...');
+      
+      const result = window.androbox.checkAaptInPath();
+      
+      if (result.installed) {
+        aaptStatus.innerHTML = `<strong>AAPT 已安装!</strong> 版本: ${result.version}`;
+        aaptStatus.className = 'alert alert-success';
+      } else {
+        aaptStatus.innerHTML = `<strong>AAPT 未安装或未添加到环境变量!</strong> 请在设置中配置 AAPT 路径，否则可能无法分析 APK 信息。`;
+        aaptStatus.className = 'alert alert-danger';
+      }
+    }
+    
+    // 刷新设备列表
+    function refreshDeviceList() {
+      const deviceList = document.getElementById('device-list');
+      showLoading(deviceList, '正在加载设备列表...');
+      
+      try {
+        const devices = window.androbox.getConnectedDevices();
+        
+        if (devices.length === 0) {
+          deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
+          return;
+        }
+        
+        let html = '';
+        devices.forEach(device => {
+          html += `
+            <div class="device-item">
+              <div class="device-info">
+                <div class="device-info-item">
+                  <span class="device-info-label">设备 ID</span>
+                  <span class="device-info-value">${device.id}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">Android 版本</span>
+                  <span class="device-info-value">${device.androidVersion || '未知'}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">SDK 版本</span>
+                  <span class="device-info-value">${device.sdkVersion || '未知'}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">设备名称</span>
+                  <span class="device-info-value">${device.deviceName || '未知'}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">设备型号</span>
+                  <span class="device-info-value">${device.model || '未知'}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">制造商</span>
+                  <span class="device-info-value">${device.manufacturer || '未知'}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">CPU 架构</span>
+                  <span class="device-info-value">${device.cpuAbi || '未知'}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">屏幕分辨率</span>
+                  <span class="device-info-value">${device.screenResolution || '未知'}</span>
+                </div>
+                <div class="device-info-item">
+                  <span class="device-info-label">电池电量</span>
+                  <span class="device-info-value">${device.batteryLevel || '未知'}</span>
+                </div>
+              </div>
+            </div>
+          `;
+        });
+        
+        deviceList.innerHTML = html;
+      } catch (error) {
+        console.error('刷新设备列表出错:', error);
+        deviceList.innerHTML = '<div class="alert alert-danger">获取设备列表失败，请检查ADB连接。</div>';
+      }
+    }
+    
+    // 处理安装 APK 文件选择
+    document.getElementById('install-apk-file').addEventListener('change', function(event) {
+      const file = event.target.files[0];
+      if (!file) {
+        // 如果用户取消选择，不执行任何操作
+        return;
+      }
+      
+      // 获取 APK 路径
+      const apkPath = file.path;
+      
+      // 清除之前的错误信息
+      const apkCard = document.querySelector('#install-apk .card');
+      const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+      previousMessages.forEach(message => message.remove());
+      
+      // 隐藏命令行输出
+      document.getElementById('install-output').style.display = 'none';
+      
+      // 显示加载中
+      showLoading(apkCard, '正在安装 APK...');
+      
+      // 安装 APK
+      window.androbox.installApk(apkPath)
+        .then(result => {
+          // 移除加载提示
+          removeLoading();
+          
+          // 根据结果显示提示或错误
+          if (result.includes('Success') || result.includes('成功')) {
+            // 显示成功提示
+            const successDiv = document.createElement('div');
+            successDiv.innerHTML = `<strong>成功:</strong> APK 安装成功`;
+            successDiv.className = 'alert alert-success';
+            apkCard.appendChild(successDiv);
+          } else {
+            // 显示警告信息
+            showError(apkCard, '安装可能失败，请检查设备连接状态', 0); // 0 表示不自动移除
+          }
+        })
+        .catch(error => {
+          // 移除加载提示
+          removeLoading();
+          
+          // 显示错误信息（不会自动移除）
+          showError(apkCard, '安装失败: ' + error, 0); // 0 表示不自动移除
+        });
+    });
+    
+    // 处理分析 APK 文件选择
+    document.getElementById('analyze-apk-file').addEventListener('change', function(event) {
+      const file = event.target.files[0];
+      if (!file) {
+        // 如果用户取消选择，不执行任何操作
+        return;
+      }
+      
+      // 获取 APK 路径
+      const apkPath = file.path;
+      
+      // 清除之前的错误信息
+      const apkCard = document.querySelector('#analyze-apk .card');
+      const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+      previousMessages.forEach(message => message.remove());
+      
+      // 隐藏之前的结果
+      document.getElementById('apk-info').style.display = 'none';
+      
+      // 显示加载中
+      showLoading(apkCard, '正在分析 APK 文件...');
+      
+      // 获取 APK 信息
+      window.androbox.getApkInfo(apkPath)
+        .then(info => {
+          // 移除加载提示
+          removeLoading();
+          
+          // 显示 APK 基本信息
+          document.getElementById('apk-name').textContent = info.appName || '未知';
+          document.getElementById('apk-package').textContent = info.packageName || '未知';
+          document.getElementById('apk-version').textContent = info.versionName || '未知';
+          document.getElementById('apk-version-code').textContent = info.versionCode || '未知';
+          document.getElementById('apk-sdk').textContent = info.sdkVersion || '未知';
+          document.getElementById('apk-target-sdk').textContent = info.targetSdkVersion || '未知';
+          document.getElementById('apk-size').textContent = info.fileSize || '未知';
+          
+          // 显示签名信息
+          document.getElementById('apk-signature-md5').textContent = formatHash(info.signatureMd5) || '未知';
+          document.getElementById('apk-signature-sha1').textContent = formatHash(info.signatureSha1) || '未知';
+          document.getElementById('apk-signature-sha256').textContent = formatHash(info.signatureSha256) || '未知';
+          
+          // 显示权限列表
+          const permissionsContainer = document.getElementById('apk-permissions');
+          permissionsContainer.innerHTML = '';
+          
+          if (!info.permissions || info.permissions.length === 0) {
+            permissionsContainer.innerHTML = '<div class="alert alert-warning">没有找到权限信息。</div>';
+          } else {
+            info.permissions.forEach(permission => {
+              const permItem = document.createElement('div');
+              permItem.className = 'permission-item';
+              permItem.textContent = permission;
+              permissionsContainer.appendChild(permItem);
+            });
+          }
+          
+          // 显示 APK 信息区域
+          document.getElementById('apk-info').style.display = 'block';
+        })
+        .catch(error => {
+          // 移除加载提示
+          removeLoading();
+          
+          // 显示错误信息（不会自动移除）
+          showError(apkCard, '分析失败: ' + error, 0); // 0 表示不自动移除
+          console.error('分析 APK 出错:', error);
+        });
+    });
+    
+    // 保存设置
+    document.getElementById('save-settings').addEventListener('click', function() {
+      try {
+        const adbPath = document.getElementById('adb-path').value.trim();
+        const aaptPath = document.getElementById('aapt-path').value.trim();
+        
+        // 保存 ADB 路径到本地存储
+        if (adbPath) {
+          utools.dbStorage.setItem('adbPath', adbPath);
+        }
+        
+        // 保存 AAPT 路径到本地存储
+        if (aaptPath) {
+          utools.dbStorage.setItem('aaptPath', aaptPath);
+        }
+        
+        // 显示成功提示（使用toast）
+        showToast('设置已保存');
+        
+        // 重新检查状态
+        checkAdbStatus();
+        checkAaptStatus();
+      } catch (error) {
+        console.error('保存设置出错:', error);
+        showToast('保存设置失败');
+      }
+    });
+    
+    // 刷新设备列表按钮
+    document.getElementById('refresh-devices').addEventListener('click', function() {
+      refreshDeviceList();
+      // 显示刷新成功的toast提示
+      showToast('设备列表已刷新');
+    });
+    
+    // 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+      // 检查 ADB 状态
+      checkAdbStatus();
+      
+      // 检查 AAPT 状态
+      checkAaptStatus();
+      
+      // 加载设备列表
+      refreshDeviceList();
+      
+      // 加载保存的设置
+      const adbPath = utools.dbStorage.getItem('adbPath');
+      if (adbPath) {
+        document.getElementById('adb-path').value = adbPath;
+      }
+      
+      const aaptPath = utools.dbStorage.getItem('aaptPath');
+      if (aaptPath) {
+        document.getElementById('aapt-path').value = aaptPath;
+      }
+    });
+    
+    // 监听插件进入事件
+    utools.onPluginEnter(({ code, type, payload }) => {
+      if (code === 'install_apk' && type === 'files') {
+        // 切换到安装 APK 标签页
+        switchToTab('install-apk');
+        
+        // 获取 APK 文件路径
+        const apkPath = payload[0].path;
+        
+        // 清除之前的错误信息
+        const apkCard = document.querySelector('#install-apk .card');
+        const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+        previousMessages.forEach(message => message.remove());
+        
+        // 隐藏命令行输出
+        document.getElementById('install-output').style.display = 'none';
+        
+        // 显示加载中
+        showLoading(apkCard, '正在安装 APK...');
+        
+        // 安装 APK
+        window.androbox.installApk(apkPath)
+          .then(result => {
+            // 移除加载提示
+            removeLoading();
+            
+            // 根据结果显示提示或错误
+            if (result.includes('Success') || result.includes('成功')) {
+              // 显示成功提示
+              const successDiv = document.createElement('div');
+              successDiv.innerHTML = `<strong>成功:</strong> APK 安装成功`;
+              successDiv.className = 'alert alert-success';
+              apkCard.appendChild(successDiv);
+            } else {
+              // 显示警告信息
+              showError(apkCard, '安装可能失败，请检查设备连接状态', 0); // 0 表示不自动移除
+            }
+          })
+          .catch(error => {
+            // 移除加载提示
+            removeLoading();
+            
+            // 显示错误信息（不会自动移除）
+            showError(apkCard, '安装失败: ' + error, 0); // 0 表示不自动移除
+            console.error('安装APK出错:', error);
+          });
+      } else if (code === 'analyze_apk' && type === 'files') {
+        // 切换到分析 APK 标签页
+        switchToTab('analyze-apk');
+        
+        // 获取 APK 文件路径
+        const apkPath = payload[0].path;
+        
+        // 清除之前的错误信息
+        const apkCard = document.querySelector('#analyze-apk .card');
+        const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+        previousMessages.forEach(message => message.remove());
+        
+        // 隐藏之前的结果
+        document.getElementById('apk-info').style.display = 'none';
+        
+        // 显示加载中
+        showLoading(apkCard, '正在分析 APK 文件...');
+        
+        // 获取 APK 信息
+        window.androbox.getApkInfo(apkPath)
+          .then(info => {
+            // 移除加载提示
+            removeLoading();
+            
+            // 显示 APK 基本信息
+            document.getElementById('apk-name').textContent = info.appName || '未知';
+            document.getElementById('apk-package').textContent = info.packageName || '未知';
+            document.getElementById('apk-version').textContent = info.versionName || '未知';
+            document.getElementById('apk-version-code').textContent = info.versionCode || '未知';
+            document.getElementById('apk-sdk').textContent = info.sdkVersion || '未知';
+            document.getElementById('apk-target-sdk').textContent = info.targetSdkVersion || '未知';
+            document.getElementById('apk-size').textContent = info.fileSize || '未知';
+            
+            // 显示签名信息
+            document.getElementById('apk-signature-md5').textContent = formatHash(info.signatureMd5) || '未知';
+            document.getElementById('apk-signature-sha1').textContent = formatHash(info.signatureSha1) || '未知';
+            document.getElementById('apk-signature-sha256').textContent = formatHash(info.signatureSha256) || '未知';
+            
+            // 显示权限列表
+            const permissionsContainer = document.getElementById('apk-permissions');
+            permissionsContainer.innerHTML = '';
+            
+            if (!info.permissions || info.permissions.length === 0) {
+              permissionsContainer.innerHTML = '<div class="alert alert-warning">没有找到权限信息。</div>';
+            } else {
+              info.permissions.forEach(permission => {
+                const permItem = document.createElement('div');
+                permItem.className = 'permission-item';
+                permItem.textContent = permission;
+                permissionsContainer.appendChild(permItem);
+              });
+            }
+            
+            // 显示 APK 信息区域
+            document.getElementById('apk-info').style.display = 'block';
+          })
+          .catch(error => {
+            // 移除加载提示
+            removeLoading();
+            
+            // 显示错误信息（不会自动移除）
+            showError(apkCard, '分析失败: ' + error, 0); // 0 表示不自动移除
+            console.error('分析 APK 出错:', error);
+          });
+      }
+    });
+  </script>
+</body>
+</html> 

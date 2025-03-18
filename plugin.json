@@ -1,0 +1,40 @@
+{
+  "main": "src/index.html",
+  "logo": "src/logo.png",
+  "preload": "src/preload.js",
+  "features": [
+    {
+      "code": "androbox",
+      "explain": "Android 工具箱",
+      "cmds": ["androbox", "Android 工具箱", "安卓工具箱"]
+    },
+    {
+      "code": "install_apk",
+      "explain": "安装 APK",
+      "cmds": [
+        {
+          "type": "files",
+          "label": "安装 APK",
+          "fileType": "file",
+          "match": "/\\.apk$/i",
+          "minLength": 1,
+          "maxLength": 1
+        }
+      ]
+    },
+    {
+      "code": "analyze_apk",
+      "explain": "分析 APK",
+      "cmds": [
+        {
+          "type": "files",
+          "label": "分析 APK",
+          "fileType": "file",
+          "match": "/\\.apk$/i",
+          "minLength": 1,
+          "maxLength": 1
+        }
+      ]
+    }
+  ]
+} 
