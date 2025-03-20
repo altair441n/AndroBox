@@ -1,7 +1,10 @@
 // 检查是否为深色模式
-export function initDarkMode() {
+function initDarkMode() {
+  // 使用 Web 原生API检测深色模式
   if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
     document.body.classList.add('dark-mode');
+  } else {
+    document.body.classList.remove('dark-mode');
   }
   
   // 监听系统主题变化
@@ -15,7 +18,7 @@ export function initDarkMode() {
 }
 
 // 标签页切换
-export function initTabs() {
+function initTabs() {
   document.querySelectorAll('.tab-button').forEach(button => {
     button.addEventListener('click', () => {
       // 移除所有活动标签
@@ -31,7 +34,7 @@ export function initTabs() {
 }
 
 // 显示加载提示
-export function showLoading(container, message = '正在加载...') {
+function showLoading(container, message = '正在加载...') {
   const loadingDiv = document.createElement('div');
   loadingDiv.id = 'loading';
   loadingDiv.innerHTML = `<div class="loading"></div> ${message}`;
@@ -41,7 +44,7 @@ export function showLoading(container, message = '正在加载...') {
 }
 
 // 移除加载提示
-export function removeLoading() {
+function removeLoading() {
   const loadingDiv = document.getElementById('loading');
   if (loadingDiv) {
     loadingDiv.remove();
@@ -49,7 +52,7 @@ export function removeLoading() {
 }
 
 // 显示错误信息
-export function showError(container, message, duration = 3000) {
+function showError(container, message, duration = 3000) {
   const errorDiv = document.createElement('div');
   errorDiv.innerHTML = `<strong>错误:</strong> ${message}`;
   errorDiv.className = 'alert alert-danger';
@@ -66,7 +69,7 @@ export function showError(container, message, duration = 3000) {
 }
 
 // 显示 Toast 消息
-export function showToast(message, duration = 1500) {
+function showToast(message, duration = 1500) {
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.textContent = message;
@@ -81,7 +84,7 @@ export function showToast(message, duration = 1500) {
 }
 
 // 格式化哈希值
-export function formatHash(hash) {
+function formatHash(hash) {
   if (!hash || hash === '未知' || hash === '获取失败') return hash;
   // 移除所有冒号
   const cleanHash = hash.replace(/:/g, '');
@@ -90,7 +93,7 @@ export function formatHash(hash) {
 }
 
 // 切换签名格式
-export function toggleSignatureFormat(elementId) {
+function toggleSignatureFormat(elementId) {
   const element = document.getElementById(elementId);
   const text = element.textContent;
   if (text && text !== '未知' && text !== '获取失败') {
@@ -105,7 +108,7 @@ export function toggleSignatureFormat(elementId) {
 }
 
 // 切换到指定标签页
-export function switchToTab(tabId) {
+function switchToTab(tabId) {
   document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
   
@@ -114,7 +117,7 @@ export function switchToTab(tabId) {
 }
 
 // 复制签名
-export function copySignature(elementId) {
+function copySignature(elementId) {
   const element = document.getElementById(elementId);
   const text = element.textContent;
   
@@ -125,4 +128,18 @@ export function copySignature(elementId) {
 
   utools.copyText(text);
   showToast('已复制到剪贴板');
-} 
+}
+
+// 导出所有函数
+module.exports = {
+  initDarkMode,
+  initTabs,
+  showLoading,
+  removeLoading,
+  showError,
+  showToast,
+  formatHash,
+  toggleSignatureFormat,
+  switchToTab,
+  copySignature
+}; 
