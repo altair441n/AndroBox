@@ -1,9 +1,3 @@
-const fs = require('fs');
-const path = require('path');
-const { exec, execSync } = require('child_process');
-const os = require('os');
-const crypto = require('crypto');
-
 // 导入四个模块
 const analyze = require('./analyze');
 const install = require('./install');
@@ -26,6 +20,7 @@ window.services = {
   toggleSignatureFormat: utils.toggleSignatureFormat,
   switchToTab: utils.switchToTab,
   copySignature: utils.copySignature,
+  loadEnvPath: utils.loadEnvPath,
 
   // 设置相关函数
   loadConfig: settings.loadConfig,
@@ -64,8 +59,3 @@ window.services = {
   debugApp: install.debugApp,
   getDevicePackages: install.getDevicePackages,
 };
-
-// 监听插件进入
-utools.onPluginEnter(({ code, type, payload }) => {
-  console.log('插件进入，功能代码:', code);
-});

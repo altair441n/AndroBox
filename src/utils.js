@@ -1,3 +1,6 @@
+const process = require('process');
+const {execSync} = require('child_process');
+
 // 检查是否为深色模式
 function initDarkMode() {
   // 使用 Web 原生API检测深色模式
@@ -130,6 +133,79 @@ function copySignature(elementId) {
   showToast('已复制到剪贴板');
 }
 
+// 加载环境变量的 PATH
+function loadEnvPath() {
+  try {
+    const platform = process.platform;
+    // 根据平台确定 PATH 分隔符
+    const separator = platform === 'win32' ? ';' : ':';
+
+    // 存储从各配置文件获取的 PATH
+    const pathsFromConfig = [];
+    const currentPath = process.env.PATH || '';
+
+    if (platform === 'win32') {
+      // Windows 系统 - 不需要额外获取 PATH
+    } else {
+      // UNIX-like 系统 (macOS 和 Linux)
+      // 根据平台选择不同的配置文件集合
+      let configFiles = [];
+
+      if (platform === 'darwin') {
+        // macOS 系统的配置文件
+        configFiles = [
+          { file: '~/.zshenv', shell: '/bin/zsh' },
+          { file: '~/.zshrc', shell: '/bin/zsh' },
+          { file: '~/.bash_profile', shell: '/bin/bash' },
+          { file: '~/.bashrc', shell: '/bin/bash' },
+          { file: '~/.profile', shell: '/bin/bash' }
+        ];
+      } else {
+        // Linux 或其他 Unix-like 系统的配置文件
+        configFiles = [
+          { file: '~/.bashrc', shell: '/bin/bash' },
+          { file: '~/.profile', shell: '/bin/bash' },
+          { file: '~/.bash_profile', shell: '/bin/bash' },
+          { file: '~/.zshrc', shell: '/bin/zsh' },
+          { file: '~/.zshenv', shell: '/bin/zsh' }
+        ];
+      }
+
+      // 尝试从所有配置文件获取 PATH (共享逻辑)
+      configFiles.forEach(config => {
+        try {
+          const envPath = execSync(`source ${config.file} 2>/dev/null && echo $PATH`, { shell: config.shell }).toString().trim();
+          if (envPath) {
+            console.log(`从 ${config.file} 获取到 PATH`);
+            pathsFromConfig.push(envPath);
+          }
+        } catch (e) {
+          // 忽略错误，继续尝试下一个配置文件
+        }
+      });
+
+      // 若没有从任何配置文件获取到 PATH，则给出提示
+      if (pathsFromConfig.length === 0) {
+        console.log('未能从任何配置文件获取 PATH，将使用当前环境变量');
+      }
+    }
+
+    // 合并所有获取到的 PATH 和当前 PATH
+    let combinedPath = [currentPath, ...pathsFromConfig].join(separator);
+
+    // 去重处理
+    const uniquePath = combinedPath
+      .split(separator)
+      .filter((value, index, self) => value && self.indexOf(value) === index)
+      .join(separator);
+
+    process.env.PATH = uniquePath;
+    console.log('更新后的 PATH:', process.env.PATH);
+  } catch (error) {
+    console.error('更新 PATH 环境变量时出错:', error);
+  }
+}
+
 // 导出所有函数
 module.exports = {
   initDarkMode,
@@ -141,5 +217,6 @@ module.exports = {
   formatHash,
   toggleSignatureFormat,
   switchToTab,
-  copySignature
-}; 
+  copySignature,
+  loadEnvPath
+};
