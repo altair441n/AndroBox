@@ -3,7 +3,7 @@ const {execSync} = require('child_process');
 
 // 检查是否为深色模式
 function initDarkMode() {
-  // 使用 Web 原生API检测深色模式
+  // 使用 Web 原生 API 检测深色模式
   if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
     document.body.classList.add('dark-mode');
   } else {

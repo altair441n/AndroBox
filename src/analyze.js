@@ -463,7 +463,7 @@ function extractApkIcon(apkPath, existingBadgingInfo = null) {
       console.log('未找到直接可用的图标，正在根据 ic_launcher 或 icon 查找图标文件...');
       if (!iconPath) {
         try {
-          // 分别查找ic_launcher和icon，然后合并结果
+          // 分别查找 ic_launcher 和 icon，然后合并结果
           let key = '';
           let resourceOutput = '';
           try {
@@ -532,7 +532,7 @@ function extractApkIcon(apkPath, existingBadgingInfo = null) {
         }
       }
 
-      // 检查是否已经找到图标，如果没有则返回null
+      // 检查是否已经找到图标，如果没有则返回 null
       if (!iconPath) {
         console.log('无法找到任何有效图标');
         cleanup(tempApkDir);

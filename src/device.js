@@ -192,7 +192,7 @@ function recordDeviceScreen(deviceId, destPath, timeLimit = 180) {
   });
 }
 
-// 获取设备WiFi信息
+// 获取设备 WiFi 信息
 function getDeviceWifiInfo(deviceId) {
   return new Promise((resolve, reject) => {
     try {
