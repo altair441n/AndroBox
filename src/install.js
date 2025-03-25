@@ -1,5 +1,6 @@
 const { exec } = require('child_process');
 const { getAdbCommand } = require('./settings.js');
+const { showLoading, removeLoading, showError, showToast } = require('./utils.js');
 
 // 安装 APK
 function installApk(apkPath) {
@@ -18,6 +19,50 @@ function installApk(apkPath) {
       resolve(stdout);
     });
   });
+}
+
+// 处理安装 APK 的 UI 逻辑
+function handleInstallApk(apkPath) {
+  // 清除之前的错误信息
+  const apkCard = document.querySelector('#install-apk .card');
+  const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+  previousMessages.forEach(message => message.remove());
+
+  // 隐藏命令行输出
+  document.getElementById('install-output').style.display = 'none';
+
+  // 显示加载中
+  showLoading(apkCard, '正在安装 APK...');
+
+  // 安装 APK
+  return installApk(apkPath)
+    .then(result => {
+      // 移除加载提示
+      removeLoading();
+
+      // 根据结果显示提示或错误
+      if (result.includes('Success') || result.includes('成功')) {
+        // 显示成功提示
+        const successDiv = document.createElement('div');
+        successDiv.innerHTML = `<strong>成功:</strong> APK 安装成功`;
+        successDiv.className = 'alert alert-success';
+        apkCard.appendChild(successDiv);
+      } else {
+        // 显示警告信息
+        showError(apkCard, '安装可能失败，请检查设备连接状态', 0); // 0 表示不自动移除
+      }
+      
+      return result;
+    })
+    .catch(error => {
+      // 移除加载提示
+      removeLoading();
+
+      // 显示错误信息（不会自动移除）
+      showError(apkCard, '安装失败: ' + error, 0); // 0 表示不自动移除
+      console.error('安装 APK 出错:', error);
+      throw error;
+    });
 }
 
 // 卸载应用
@@ -160,8 +205,55 @@ function getDevicePackages(deviceId, onlySystem = false, onlyNonSystem = false) 
   });
 }
 
+// 初始化单个拖放区域
+function initDropZone(dropZoneId, callback) {
+  const dropZone = document.getElementById(dropZoneId);
+  if (!dropZone) return;
+  
+  // 拖动进入区域事件
+  dropZone.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.add('drop-zone-hover');
+  });
+  
+  // 拖动在区域上方事件
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.add('drop-zone-hover');
+  });
+  
+  // 拖动离开区域事件
+  dropZone.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.remove('drop-zone-hover');
+  });
+  
+  // 松开拖动事件（放下文件）
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.remove('drop-zone-hover');
+    
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      const file = files[0];
+      // 检查是否为 APK 文件
+      if (file.path && file.path.toLowerCase().endsWith('.apk')) {
+        callback(file.path);
+      } else {
+        showToast('请选择有效的 APK 文件');
+      }
+    }
+  });
+}
+
 module.exports = {
   installApk,
+  handleInstallApk,
+  initDropZone,
   uninstallPackage,
   clearAppData,
   getAppMemoryInfo,

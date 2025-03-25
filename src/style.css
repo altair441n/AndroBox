@@ -566,3 +566,46 @@ td::-webkit-scrollbar-thumb:hover {
   justify-content: center;
   align-items: center
 }
+
+/* 拖放区域样式 */
+.drop-zone {
+  border: 2px dashed #ccc;
+  border-radius: 8px;
+  padding: 20px;
+  text-align: center;
+  transition: all 0.3s ease;
+  background-color: #f9f9f9;
+  margin-bottom: 10px;
+}
+
+.dark-mode .drop-zone {
+  border-color: #555;
+  background-color: #444;
+}
+
+.drop-zone:hover,
+.drop-zone.drop-zone-hover {
+  border-color: #007bff;
+  background-color: rgba(0, 123, 255, 0.05);
+}
+
+.dark-mode .drop-zone:hover,
+.dark-mode .drop-zone.drop-zone-hover {
+  border-color: #0d83ff;
+  background-color: rgba(13, 131, 255, 0.1);
+}
+
+.drop-zone-prompt {
+  display: block;
+  margin-bottom: 10px;
+  color: #666;
+}
+
+.dark-mode .drop-zone-prompt {
+  color: #aaa;
+}
+
+.selected-file {
+  margin-top: 10px;
+  font-weight: bold;
+}

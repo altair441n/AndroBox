@@ -55,6 +55,8 @@ window.services = {
 
   // APK 安装相关函数
   installApk: install.installApk,
+  handleInstallApk: install.handleInstallApk,
+  initDropZone: install.initDropZone,
   uninstallPackage: install.uninstallPackage,
   clearAppData: install.clearAppData,
   getAppMemoryInfo: install.getAppMemoryInfo,

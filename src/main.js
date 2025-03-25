@@ -4,23 +4,30 @@ let services;
 document.addEventListener('DOMContentLoaded', () => {
   // 获取 services 对象
   services = window.services;
+  // 初始化
+  init()
+  // 绑定所有事件监听器
+  bindEvents();
+});
 
+function init() {
   // 初始化深色模式
   services.initDarkMode();
-
   // 初始化标签页
   services.initTabs();
-
   // 加载环境变量 PATH
   services.loadEnvPath();
-
   // 初始化检查和加载
   services.setPlaceholdersByPlatform();
   services.checkAdbStatus();
   services.checkAaptStatus();
   services.refreshDeviceList();
 
-  // 加载保存的设置
+  initPaths();
+  initDropZones();
+}
+
+function initPaths() {
   const config = services.loadConfig();
   if (config.adbPath) {
     document.getElementById('adb-path').value = config.adbPath;
@@ -28,50 +35,27 @@ document.addEventListener('DOMContentLoaded', () => {
   if (config.aaptPath) {
     document.getElementById('aapt-path').value = config.aaptPath;
   }
+}
 
-  // 绑定所有事件监听器
-  bindEvents();
-});
+// 初始化文件拖放功能
+function initDropZones() {
+  // 安装 APK 拖放区
+  services.initDropZone('install-drop-zone', (apkPath) => {
+    // 显示选择的文件
+    const filename = apkPath.split(/[\\/]/).pop();
+    document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
+    // 安装 APK
+    services.handleInstallApk(apkPath);
+  }, services);
 
-// 安装 APK 文件
-function installApk(apkPath) {
-  // 清除之前的错误信息
-  const apkCard = document.querySelector('#install-apk .card');
-  const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
-  previousMessages.forEach(message => message.remove());
-
-  // 隐藏命令行输出
-  document.getElementById('install-output').style.display = 'none';
-
-  // 显示加载中
-  services.showLoading(apkCard, '正在安装 APK...');
-
-  // 安装 APK
-  services.installApk(apkPath)
-    .then(result => {
-      // 移除加载提示
-      services.removeLoading();
-
-      // 根据结果显示提示或错误
-      if (result.includes('Success') || result.includes('成功')) {
-        // 显示成功提示
-        const successDiv = document.createElement('div');
-        successDiv.innerHTML = `<strong>成功:</strong> APK 安装成功`;
-        successDiv.className = 'alert alert-success';
-        apkCard.appendChild(successDiv);
-      } else {
-        // 显示警告信息
-        services.showError(apkCard, '安装可能失败，请检查设备连接状态', 0); // 0 表示不自动移除
-      }
-    })
-    .catch(error => {
-      // 移除加载提示
-      services.removeLoading();
-
-      // 显示错误信息（不会自动移除）
-      services.showError(apkCard, '安装失败: ' + error, 0); // 0 表示不自动移除
-      console.error('安装 APK 出错:', error);
-    });
+  // 分析 APK 拖放区
+  services.initDropZone('analyze-drop-zone', (apkPath) => {
+    // 显示选择的文件
+    const filename = apkPath.split(/[\\/]/).pop();
+    document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
+    // 分析 APK
+    services.analyzeAndDisplayApkInfo(apkPath);
+  }, services);
 }
 
 // 绑定所有事件监听器
@@ -90,7 +74,7 @@ function bindEvents() {
       const filename = apkPath.split(/[\\/]/).pop();
       document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
       // 安装 APK
-      installApk(apkPath);
+      services.handleInstallApk(apkPath);
     }
   });
 
@@ -155,7 +139,7 @@ function bindEvents() {
       document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
 
       // 安装 APK
-      installApk(apkPath);
+      services.handleInstallApk(apkPath);
     } else if (code === 'analyze_apk' && type === 'files') {
       // 切换到分析 APK 标签页
       services.switchToTab('analyze-apk');

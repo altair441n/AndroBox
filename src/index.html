@@ -23,8 +23,11 @@
         <p>选择 APK 文件后将自动安装到已连接的设备。</p>
 
         <div class="form-group">
-          <button id="select-install-apk" class="btn btn-primary">选择 APK 文件</button>
-          <div id="selected-install-file" class="mt-2"></div>
+          <div class="drop-zone" id="install-drop-zone">
+            <span class="drop-zone-prompt">将 APK 文件拖放到此处或</span>
+            <button id="select-install-apk" class="btn btn-primary">选择 APK 文件</button>
+            <div id="selected-install-file" class="mt-2 selected-file"></div>
+          </div>
         </div>
 
         <div id="install-output" class="command-output" style="display: none;"></div>
@@ -37,8 +40,11 @@
         <p>选择 APK 文件后将自动分析详细信息。</p>
 
         <div class="form-group">
-          <button id="select-analyze-apk" class="btn btn-primary">选择 APK 文件</button>
-          <div id="selected-analyze-file" class="mt-2"></div>
+          <div class="drop-zone" id="analyze-drop-zone">
+            <span class="drop-zone-prompt">将 APK 文件拖放到此处或</span>
+            <button id="select-analyze-apk" class="btn btn-primary">选择 APK 文件</button>
+            <div id="selected-analyze-file" class="mt-2 selected-file"></div>
+          </div>
         </div>
 
         <div id="apk-info" style="display: none;">
