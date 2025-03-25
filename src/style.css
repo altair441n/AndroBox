@@ -18,6 +18,11 @@
   box-sizing: border-box
 }
 
+/* 全局焦点样式覆盖 */
+*:focus {
+  outline: none !important;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   line-height: 1.6;
@@ -105,7 +110,8 @@ h1, h2, h3 {
   cursor: pointer;
   transition: color .15s ease-in-out, background-color .15s ease-in-out, border-color .15s ease-in-out;
   margin-right: 5px;
-  margin-bottom: 5px
+  margin-bottom: 5px;
+  outline: none !important;
 }
 
 .btn-primary {
@@ -191,7 +197,8 @@ th {
   border: none;
   border-bottom: 2px solid transparent;
   margin-right: 5px;
-  color: #333
+  color: #333;
+  outline: none !important;
 }
 
 .dark-mode .tab-button {
@@ -201,6 +208,15 @@ th {
 .tab-button.active {
   border-bottom: 2px solid #007bff;
   font-weight: bold
+}
+
+/* 确保在键盘导航时也不会显示焦点边框 */
+.tab-button:focus, 
+.tab-button:focus-visible, 
+.tab-button:focus-within, 
+.tab-button:-moz-focusring {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .tab-content {
@@ -608,4 +624,27 @@ td::-webkit-scrollbar-thumb:hover {
 .selected-file {
   margin-top: 10px;
   font-weight: bold;
+}
+
+/* 确保在键盘导航时按钮不会显示焦点边框 */
+.btn:focus, 
+.btn:focus-visible, 
+.btn:focus-within, 
+.btn:-moz-focusring {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* 确保输入框在聚焦时不会有不必要的黄色边框 */
+input:focus, 
+input:focus-visible, 
+input:focus-within, 
+input:-moz-focusring,
+select:focus,
+select:focus-visible,
+select:focus-within,
+select:-moz-focusring {
+  outline: none !important;
+  box-shadow: inset 0 1px 1px rgba(0,0,0,.075), 0 0 8px rgba(0, 123, 255, 0.25) !important;
+  border-color: #80bdff !important;
 }
