@@ -21,13 +21,18 @@ window.services = {
   switchToTab: utils.switchToTab,
   copySignature: utils.copySignature,
   loadEnvPath: utils.loadEnvPath,
+  getPlatform: utils.getPlatform,
 
   // 设置相关函数
   loadConfig: settings.loadConfig,
   saveConfig: settings.saveConfig,
   checkAdbInPath: settings.checkAdbInPath,
   checkAaptInPath: settings.checkAaptInPath,
-  getAaptVersion: settings.getAaptVersion,
+  getAdbCommand: settings.getAdbCommand,
+  getAaptCommand: settings.getAaptCommand,
+  setPlaceholdersByPlatform: settings.setPlaceholdersByPlatform,
+  checkAdbStatus: settings.checkAdbStatus,
+  checkAaptStatus: settings.checkAaptStatus,
 
   // 设备信息相关函数
   getDeviceProperty: device.getDeviceProperty,
@@ -42,12 +47,11 @@ window.services = {
   recordDeviceScreen: device.recordDeviceScreen,
   getDeviceWifiInfo: device.getDeviceWifiInfo,
   getDevicePhoneInfo: device.getDevicePhoneInfo,
+  refreshDeviceList: device.refreshDeviceList,
 
   // APK 分析相关函数
-  getApkBadgingInfo: analyze.getApkBadgingInfo,
   getApkInfo: analyze.getApkInfo,
-  extractApkIcon: analyze.extractApkIcon,
-  getTempDir: analyze.getTempDir,
+  analyzeAndDisplayApkInfo: analyze.analyzeAndDisplayApkInfo,
 
   // APK 安装相关函数
   installApk: install.installApk,

@@ -20,7 +20,6 @@
     <!-- 安装 APK -->
     <div id="install-apk" class="tab-content active">
       <div class="card">
-        <h2>安装 APK</h2>
         <p>选择 APK 文件后将自动安装到已连接的设备。</p>
 
         <div class="form-group">
@@ -35,7 +34,6 @@
     <!-- 分析 APK -->
     <div id="analyze-apk" class="tab-content">
       <div class="card">
-        <h2>分析 APK</h2>
         <p>选择 APK 文件后将自动分析详细信息。</p>
 
         <div class="form-group">
@@ -121,7 +119,6 @@
     <!-- 设备信息 -->
     <div id="devices" class="tab-content">
       <div class="card">
-        <h2>设备信息</h2>
         <p>查看已连接的 Android 设备信息。</p>
 
         <div id="device-list" class="device-list">
@@ -135,20 +132,11 @@
     <!-- 设置 -->
     <div id="settings" class="tab-content">
       <div class="card">
-        <h2>设置</h2>
-
         <div class="form-group">
           <label for="adb-path">
             ADB 路径：
-            <span class="help-icon">
-                ?
-                <div class="help-tooltip">ADB 路径说明：
-macOS: /Users/[用户名]/Library/Android/sdk/platform-tools/adb
-Windows: C:\Users\[用户名]\AppData\Local\Android\Sdk\platform-tools\adb.exe
-Linux: /home/[用户名]/Android/Sdk/platform-tools/adb</div>
-              </span>
           </label>
-          <input type="text" id="adb-path" placeholder="例如：/Users/[用户名]/Library/Android/sdk/platform-tools/adb">
+          <input type="text" id="adb-path" placeholder="请输入 ADB 可执行文件的路径">
         </div>
 
         <div id="adb-status" class="alert alert-warning">
@@ -158,15 +146,8 @@ Linux: /home/[用户名]/Android/Sdk/platform-tools/adb</div>
         <div class="form-group" style="margin-top: 30px;">
           <label for="aapt-path">
             AAPT 路径：
-            <span class="help-icon">
-                ?
-                <div class="help-tooltip">AAPT 路径说明：
-macOS: /Users/[用户名]/Library/Android/sdk/build-tools/[版本]/aapt
-Windows: C:\Users\[用户名]\AppData\Local\Android\Sdk\build-tools\[版本]\aapt.exe
-Linux: /home/[用户名]/Android/Sdk/build-tools/[版本]/aapt</div>
-              </span>
           </label>
-          <input type="text" id="aapt-path" placeholder="例如：/Users/[用户名]/Library/Android/sdk/build-tools/[版本]/aapt">
+          <input type="text" id="aapt-path" placeholder="请输入 AAPT 可执行文件的路径">
         </div>
 
         <div id="aapt-status" class="alert alert-warning">

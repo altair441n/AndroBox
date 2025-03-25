@@ -1,5 +1,7 @@
 const { exec, execSync } = require('child_process');
 const { getAdbCommand } = require('./settings.js');
+const { showLoading, removeLoading, showError, formatHash } = require('./utils');
+const { getApkInfo } = require('./analyze');
 
 // 获取设备属性
 function getDeviceProperty(deviceId, property) {
@@ -228,6 +230,73 @@ function getDevicePhoneInfo(deviceId) {
   });
 }
 
+// 刷新设备列表
+function refreshDeviceList() {
+  const deviceList = document.getElementById('device-list');
+  showLoading(deviceList, '正在加载设备列表...');
+
+  try {
+    // 直接调用模块内部的函数
+    const devices = getConnectedDevices();
+
+    if (devices.length === 0) {
+      deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
+      return;
+    }
+
+    let html = '';
+    devices.forEach(device => {
+      html += `
+          <div class="device-item">
+            <div class="device-info">
+              <div class="device-info-item">
+                <span class="device-info-label">设备 ID</span>
+                <span class="device-info-value">${device.id}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">Android 版本</span>
+                <span class="device-info-value">${device.androidVersion || '未知'}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">SDK 版本</span>
+                <span class="device-info-value">${device.sdkVersion || '未知'}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">设备名称</span>
+                <span class="device-info-value">${device.deviceName || '未知'}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">设备型号</span>
+                <span class="device-info-value">${device.model || '未知'}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">制造商</span>
+                <span class="device-info-value">${device.manufacturer || '未知'}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">CPU 架构</span>
+                <span class="device-info-value">${device.cpuAbi || '未知'}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">屏幕分辨率</span>
+                <span class="device-info-value">${device.screenResolution || '未知'}</span>
+              </div>
+              <div class="device-info-item">
+                <span class="device-info-label">电池电量</span>
+                <span class="device-info-value">${device.batteryLevel || '未知'}</span>
+              </div>
+            </div>
+          </div>
+        `;
+    });
+
+    deviceList.innerHTML = html;
+  } catch (error) {
+    console.error('刷新设备列表出错:', error);
+    deviceList.innerHTML = '<div class="alert alert-danger">获取设备列表失败，请检查 ADB 连接。</div>';
+  }
+}
+
 module.exports = {
   getDeviceProperty,
   getDeviceBatteryLevel,
@@ -240,5 +309,6 @@ module.exports = {
   screenshotDevice,
   recordDeviceScreen,
   getDeviceWifiInfo,
-  getDevicePhoneInfo
+  getDevicePhoneInfo,
+  refreshDeviceList
 }; 

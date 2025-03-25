@@ -176,7 +176,6 @@ function calculateFileHashes(filePath) {
 function getApkSignature(apkPath) {
   return new Promise((resolve, reject) => {
     const tempDir = getTempDir();
-    const apkFileName = path.basename(apkPath);
 
     // 创建临时目录
     const tempApkDir = path.join(tempDir, `apk_signature_${Date.now()}`);
@@ -665,9 +664,109 @@ function cleanup(tempDir) {
   }
 }
 
+// 分析 APK 并显示信息的公共函数
+function analyzeAndDisplayApkInfo(apkPath) {
+  // 清除之前的错误信息
+  const apkCard = document.querySelector('#analyze-apk .card');
+  const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+  previousMessages.forEach(message => message.remove());
+
+  // 隐藏之前的结果
+  document.getElementById('apk-info').style.display = 'none';
+
+  // 显示加载中
+  const { showLoading, removeLoading, showError, formatHash } = require('./utils');
+  showLoading(apkCard, '正在分析 APK 文件...');
+
+  // 获取 APK 信息
+  return getApkInfo(apkPath)
+    .then(info => {
+      // 移除加载提示
+      removeLoading();
+
+      // 显示 APK 基本信息
+      const iconImg = document.getElementById('apk-icon-img');
+      const iconLoading = document.getElementById('apk-icon-loading');
+      const iconPlaceholder = document.getElementById('apk-icon-placeholder');
+
+      // 显示图标加载状态
+      iconImg.style.display = 'none';
+      iconLoading.style.display = 'block';
+      iconPlaceholder.style.display = 'none';
+
+      if (info.iconBase64) {
+        console.log('获取到 APK 图标，准备显示...');
+        // 预加载图片
+        const tempImg = new Image();
+        tempImg.onload = function () {
+          // 图片加载成功
+          console.log('图标加载成功');
+          iconImg.src = info.iconBase64;
+          iconImg.style.display = 'block';
+          iconLoading.style.display = 'none';
+          iconPlaceholder.style.display = 'none';
+        };
+        tempImg.onerror = function () {
+          // 图片加载失败
+          console.error('图标加载失败');
+          iconImg.style.display = 'none';
+          iconLoading.style.display = 'none';
+          iconPlaceholder.style.display = 'flex';
+        };
+        tempImg.src = info.iconBase64;
+      } else {
+        // 没有图标数据
+        console.log('未获取到 APK 图标数据');
+        iconImg.style.display = 'none';
+        iconLoading.style.display = 'none';
+        iconPlaceholder.style.display = 'flex';
+      }
+
+      document.getElementById('apk-name').textContent = info.appName || '未知';
+      document.getElementById('apk-package').textContent = info.packageName || '未知';
+      document.getElementById('apk-version').textContent = info.versionName || '未知';
+      document.getElementById('apk-version-code').textContent = info.versionCode || '未知';
+      document.getElementById('apk-sdk').textContent = info.sdkVersion || '未知';
+      document.getElementById('apk-target-sdk').textContent = info.targetSdkVersion || '未知';
+      document.getElementById('apk-size').textContent = info.fileSize || '未知';
+
+      // 显示签名信息
+      document.getElementById('apk-signature-md5').textContent = formatHash(info.signatureMd5) || '未知';
+      document.getElementById('apk-signature-sha1').textContent = formatHash(info.signatureSha1) || '未知';
+      document.getElementById('apk-signature-sha256').textContent = formatHash(info.signatureSha256) || '未知';
+
+      // 显示权限列表
+      const permissionsContainer = document.getElementById('apk-permissions');
+      permissionsContainer.innerHTML = '';
+
+      if (!info.permissions || info.permissions.length === 0) {
+        permissionsContainer.innerHTML = '<div class="alert alert-warning">没有找到权限信息。</div>';
+      } else {
+        info.permissions.forEach(permission => {
+          const permItem = document.createElement('div');
+          permItem.className = 'permission-item';
+          permItem.textContent = permission;
+          permissionsContainer.appendChild(permItem);
+        });
+      }
+
+      // 显示 APK 信息区域
+      document.getElementById('apk-info').style.display = 'block';
+
+      return info;
+    })
+    .catch(error => {
+      // 移除加载提示
+      removeLoading();
+
+      // 显示错误信息（不会自动移除）
+      showError(apkCard, '分析失败: ' + error, 0); // 0 表示不自动移除
+      console.error('分析 APK 出错:', error);
+      throw error; // 继续抛出错误以便调用者处理
+    });
+}
+
 module.exports = {
-  getApkBadgingInfo,
   getApkInfo,
-  extractApkIcon,
-  getTempDir
+  analyzeAndDisplayApkInfo
 }; 

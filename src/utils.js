@@ -206,6 +206,24 @@ function loadEnvPath() {
   }
 }
 
+// 获取当前操作系统平台
+function getPlatform() {
+  // 尝试从 Node.js 的 process.platform 获取平台信息
+  try {
+    if (typeof process !== 'undefined' && process.platform) {
+      return process.platform;
+    }
+  } catch (e) {
+    // 忽略错误
+  }
+  
+  // 如果 process 未定义，使用浏览器 API
+  const userAgent = window.navigator.platform.toLowerCase();
+  if (userAgent.includes('win')) return 'win32';
+  if (userAgent.includes('mac')) return 'darwin';
+  return 'linux';
+}
+
 // 导出所有函数
 module.exports = {
   initDarkMode,
@@ -218,5 +236,6 @@ module.exports = {
   toggleSignatureFormat,
   switchToTab,
   copySignature,
-  loadEnvPath
+  loadEnvPath,
+  getPlatform
 };

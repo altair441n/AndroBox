@@ -2,6 +2,9 @@
   "main": "src/index.html",
   "logo": "src/logo.png",
   "preload": "src/preload.js",
+  "pluginSetting": {
+    "single": false
+  },
   "features": [
     {
       "code": "androbox",

@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { exec, execSync } = require('child_process');
+const {execSync } = require('child_process');
+const { showLoading, getPlatform } = require('./utils');
 
 // 配置文件路径
 const CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
@@ -59,7 +60,7 @@ function getAaptCommand() {
   return getAaptPath();
 }
 
-// 检查 adb 是否在环境变量中
+// 检查 ADB 是否在环境变量中
 function checkAdbInPath() {
   try {
     const adbCommand = getAdbCommand();
@@ -71,7 +72,7 @@ function checkAdbInPath() {
   }
 }
 
-// 检查 aapt 是否在环境变量中
+// 检查 AAPT 是否在环境变量中
 function checkAaptInPath() {
   try {
     const aaptCommand = getAaptCommand();
@@ -83,26 +84,71 @@ function checkAaptInPath() {
   }
 }
 
-// 获取 AAPT 版本信息
-function getAaptVersion() {
-  try {
-    const aaptCommand = getAaptCommand();
-    const result = execSync(`${aaptCommand} version`, { encoding: 'utf8' });
-    return result.trim();
-  } catch (error) {
-    return '获取失败';
+// 根据操作系统设置输入框的占位符
+function setPlaceholdersByPlatform() {
+  // 获取平台
+  const platform = getPlatform();
+
+  // 获取输入框元素
+  const adbPathInput = document.getElementById('adb-path');
+  const aaptPathInput = document.getElementById('aapt-path');
+
+  // 根据平台直接设置对应的占位符文本
+  if (platform === 'win32') {
+    // Windows 平台
+    adbPathInput.placeholder = "例如：C:\\Users\\用户名\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
+    aaptPathInput.placeholder = "例如：C:\\Users\\用户名\\AppData\\Local\\Android\\Sdk\\build-tools\\版本号\\aapt.exe";
+  } else if (platform === 'darwin') {
+    // macOS 平台
+    adbPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/platform-tools/adb";
+    aaptPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/build-tools/版本号/aapt";
+  } else {
+    // Linux 或其他平台
+    adbPathInput.placeholder = "例如：/home/用户名/Android/sdk/platform-tools/adb";
+    aaptPathInput.placeholder = "例如：/home/用户名/Android/sdk/build-tools/版本号/aapt";
+  }
+}
+
+// 检查 ADB 状态
+function checkAdbStatus() {
+  const adbStatus = document.getElementById('adb-status');
+  showLoading(adbStatus, '正在检查 ADB 环境...');
+
+  const result = checkAdbInPath();
+
+  if (result.installed) {
+    adbStatus.innerHTML = `<strong>ADB 已安装!</strong> 版本: ${result.version}`;
+    adbStatus.className = 'alert alert-success';
+  } else {
+    adbStatus.innerHTML = `<strong>ADB 未安装或未添加到环境变量!</strong> 请在设置中配置 ADB 路径。`;
+    adbStatus.className = 'alert alert-danger';
+  }
+}
+
+// 检查 AAPT 状态
+function checkAaptStatus() {
+  const aaptStatus = document.getElementById('aapt-status');
+  showLoading(aaptStatus, '正在检查 AAPT 环境...');
+
+  const result = checkAaptInPath();
+
+  if (result.installed) {
+    aaptStatus.innerHTML = `<strong>AAPT 已安装!</strong> 版本: ${result.version}`;
+    aaptStatus.className = 'alert alert-success';
+  } else {
+    aaptStatus.innerHTML = `<strong>AAPT 未安装或未添加到环境变量!</strong> 请在设置中配置 AAPT 路径。`;
+    aaptStatus.className = 'alert alert-danger';
   }
 }
 
 module.exports = {
-  ensureConfigDir,
   loadConfig,
   saveConfig,
-  getAdbPath,
-  getAaptPath,
   getAdbCommand,
   getAaptCommand,
   checkAdbInPath,
   checkAaptInPath,
-  getAaptVersion
+  setPlaceholdersByPlatform,
+  checkAdbStatus,
+  checkAaptStatus
 }; 
