@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AndroBox - Android 工具箱</title>
-  <link rel="stylesheet" href="bootstrap.min.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style/bootstrap.min.css">
+  <link rel="stylesheet" href="style/style.css">
 </head>
 <body>
 <div class="container">
@@ -127,11 +127,13 @@
       <div class="card">
         <p>查看已连接的 Android 设备信息。</p>
 
-        <div id="device-list" class="device-list">
+        <div id="device-list">
           <div class="alert alert-warning">正在加载设备列表...</div>
         </div>
 
-        <button id="refresh-devices" class="btn btn-primary">刷新设备列表</button>
+        <div style="text-align: center;">
+          <button id="refresh-devices" class="btn btn-primary" style="display: inline-block; width: auto; min-width: 120px;">刷新设备</button>
+        </div>
       </div>
     </div>
 
@@ -160,12 +162,14 @@
           正在检查 AAPT 环境...
         </div>
 
-        <button id="save-settings" class="btn btn-primary">保存设置</button>
+        <div style="text-align: center;">
+          <button id="save-settings" class="btn btn-primary" style="display: inline-block; width: auto; min-width: 120px;">保存设置</button>
+        </div>
       </div>
     </div>
   </div>
 </div>
 
-<script src="main.js"></script>
+<script src="script/main.js"></script>
 </body>
 </html> 

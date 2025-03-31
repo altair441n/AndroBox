@@ -1,13 +1,22 @@
 const { exec } = require('child_process');
 const { getAdbCommand } = require('./settings.js');
 const { showLoading, removeLoading, showError, showToast } = require('./utils.js');
+const { getSelectedDeviceId } = require('./device.js');
 
 // 安装 APK
 function installApk(apkPath) {
   return new Promise((resolve, reject) => {
     const adbCommand = getAdbCommand();
-    // 使用 Node.js 的 child_process 执行命令
-    exec(`${adbCommand} install -r "${apkPath}"`, (error, stdout, stderr) => {
+    
+    // 获取当前选中的设备ID
+    const deviceId = getSelectedDeviceId();
+    if (!deviceId) {
+      reject('未选择设备，请在设备列表中选择一台设备');
+      return;
+    }
+    
+    // 使用 Node.js 的 child_process 执行命令，带上设备ID
+    exec(`${adbCommand} -s ${deviceId} install -r "${apkPath}"`, (error, stdout, stderr) => {
       if (error) {
         reject(error.message);
         return;
@@ -59,8 +68,23 @@ function handleInstallApk(apkPath) {
       removeLoading();
 
       // 显示错误信息（不会自动移除）
-      showError(apkCard, '安装失败: ' + error, 0); // 0 表示不自动移除
+      const errorMsg = error.toString();
+      showError(apkCard, errorMsg, 0); // 0 表示不自动移除
       console.error('安装 APK 出错:', error);
+      
+      // 如果是未选择设备的错误，添加一个按钮允许用户跳转到设备页面
+      if (errorMsg.includes('未选择设备')) {
+        // 添加跳转到设备页面的按钮
+        const deviceBtn = document.createElement('button');
+        deviceBtn.innerText = '前往设备页面选择设备';
+        deviceBtn.className = 'btn btn-primary mt-3';
+        deviceBtn.addEventListener('click', function() {
+          // 切换到设备标签页
+          document.querySelector('.tab-button[data-tab="devices"]').click();
+        });
+        apkCard.appendChild(deviceBtn);
+      }
+      
       throw error;
     });
 }

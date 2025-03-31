@@ -211,9 +211,9 @@ th {
 }
 
 /* 确保在键盘导航时也不会显示焦点边框 */
-.tab-button:focus, 
-.tab-button:focus-visible, 
-.tab-button:focus-within, 
+.tab-button:focus,
+.tab-button:focus-visible,
+.tab-button:focus-within,
 .tab-button:-moz-focusring {
   outline: none !important;
   box-shadow: none !important;
@@ -245,16 +245,15 @@ th {
   border-bottom: 1px solid #444
 }
 
-.device-list {
-  margin-bottom: 15px
-}
-
 .device-item {
   padding: 15px;
   border: 1px solid #ddd;
   border-radius: 4px;
-  margin-bottom: 10px;
-  background-color: #fff
+  margin-bottom: 20px;
+  background-color: #fff;
+  display: flex;
+  align-items: flex-start;
+  transition: border-color 0.2s ease;
 }
 
 .dark-mode .device-item {
@@ -264,8 +263,9 @@ th {
 
 .device-info {
   display: grid;
-  grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  flex: 1;
 }
 
 .device-info-item {
@@ -627,24 +627,72 @@ td::-webkit-scrollbar-thumb:hover {
 }
 
 /* 确保在键盘导航时按钮不会显示焦点边框 */
-.btn:focus, 
-.btn:focus-visible, 
-.btn:focus-within, 
+.btn:focus,
+.btn:focus-visible,
+.btn:focus-within,
 .btn:-moz-focusring {
   outline: none !important;
   box-shadow: none !important;
 }
 
 /* 确保输入框在聚焦时不会有不必要的黄色边框 */
-input:focus, 
-input:focus-visible, 
-input:focus-within, 
+input:focus,
+input:focus-visible,
+input:focus-within,
 input:-moz-focusring,
 select:focus,
 select:focus-visible,
 select:focus-within,
 select:-moz-focusring {
   outline: none !important;
-  box-shadow: inset 0 1px 1px rgba(0,0,0,.075), 0 0 8px rgba(0, 123, 255, 0.25) !important;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075), 0 0 8px rgba(0, 123, 255, 0.25) !important;
   border-color: #80bdff !important;
+}
+
+/* 设备选择图标样式 */
+.device-select {
+  width: 20px;
+  height: 20px;
+  margin-left: 15px;
+  cursor: pointer;
+  align-self: center;
+}
+
+.device-select img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  -khtml-user-drag: none;
+  -moz-user-drag: none;
+  -o-user-drag: none;
+  user-drag: none;
+  pointer-events: none;
+  /* 防止图片被选中 */
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+
+.device-select.selected {
+  cursor: default;
+}
+
+/* 设备选中状态样式 */
+.device-item.selected {
+  border: 1px solid #1dcc4a;
+}
+
+/* 全局图片防止选择和拖拽 */
+img {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  -khtml-user-drag: none;
+  -moz-user-drag: none;
+  -o-user-drag: none;
+  user-drag: none;
 }

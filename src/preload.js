@@ -1,11 +1,11 @@
 // 导入四个模块
-const install = require('./install');
-const analyze = require('./analyze');
-const device = require('./device');
-const settings = require('./settings');
+const install = require('./script/install');
+const analyze = require('./script/analyze');
+const device = require('./script/device');
+const settings = require('./script/settings');
 
-// 导入 utils 模块
-const utils = require('./utils.js');
+// 获取工具集合
+const utils = require('./script/utils.js');
 
 // 在 uTools 环境中，直接将 API 附加到 window 对象
 window.services = {
@@ -48,6 +48,8 @@ window.services = {
   getDeviceWifiInfo: device.getDeviceWifiInfo,
   getDevicePhoneInfo: device.getDevicePhoneInfo,
   refreshDeviceList: device.refreshDeviceList,
+  getSelectedDeviceId: device.getSelectedDeviceId,
+  executeAdbCommand: device.executeAdbCommand,
 
   // APK 分析相关函数
   getApkInfo: analyze.getApkInfo,

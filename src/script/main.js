@@ -119,7 +119,7 @@ function bindEvents() {
     }
   });
 
-  // 刷新设备列表按钮
+  // 刷新设备按钮
   document.getElementById('refresh-devices').addEventListener('click', function () {
     services.refreshDeviceList();
     services.showToast('设备列表已刷新');
