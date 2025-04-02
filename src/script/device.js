@@ -391,7 +391,7 @@ function getSelectedDeviceId() {
   return null;
 }
 
-// 执行带有设备参数的ADB命令
+// 执行带有设备参数的 ADB 命令
 function executeAdbCommand(command, callback) {
   const deviceId = getSelectedDeviceId();
 
@@ -414,6 +414,93 @@ function executeAdbCommand(command, callback) {
   });
 }
 
+// 监听设备连接状态变化
+let deviceMonitorProcess = null;
+// 记录连续重试次数
+let retryCount = 0;
+// 最大连续重试次数
+const MAX_RETRY_COUNT = 3;
+
+function startDeviceMonitor() {
+  if (deviceMonitorProcess) {
+    console.log('设备监听已在运行中，无需重复启动');
+    return;
+  }
+
+  // 如果超过最大重试次数，暂停一段时间后再重试
+  if (retryCount >= MAX_RETRY_COUNT) {
+    console.log(`已连续重试 ${retryCount} 次，不再重试`);
+    return;
+  }
+
+  try {
+    const adbCommand = getAdbCommand();
+    console.log('启动设备监听...');
+
+    // 先执行一次 devices 命令，确保服务正常
+    try {
+      execSync(`${adbCommand} devices`, {encoding: 'utf8'});
+      console.log('ADB 连接测试成功');
+    } catch (error) {
+      console.error('ADB 连接测试失败:', error);
+      throw new Error(`无法执行 ADB 命令: ${error.message}`);
+    }
+
+    // 使用 track-devices 命令监听设备状态变化
+    deviceMonitorProcess = exec(`${adbCommand} track-devices`, {encoding: 'utf8'});
+
+    // 监听输出数据
+    deviceMonitorProcess.stdout.on('data', (data) => {
+      // 收到数据表示监听确实成功，重置重试计数
+      if (retryCount > 0) {
+        console.log('监听成功接收数据，重置重试计数');
+        retryCount = 0;
+      }
+
+      console.log('设备状态变化:', data);
+      // 更新设备列表
+      refreshDeviceList();
+    });
+
+    // 监听错误
+    deviceMonitorProcess.stderr.on('data', (data) => {
+      console.error('设备监听错误:', data);
+    });
+
+    // 监听进程结束
+    deviceMonitorProcess.on('close', (code) => {
+      console.log(`设备监听进程已结束，退出码 ${code}`);
+      deviceMonitorProcess = null;
+
+      // 无论退出码如何，立即重启监听
+      retryCount++;  // 增加重试计数
+      console.log(`正在重试第 ${retryCount} 次...`);
+      startDeviceMonitor();
+    });
+
+    return deviceMonitorProcess;
+  } catch (error) {
+    console.error('启动设备监听失败:', error);
+    deviceMonitorProcess = null;
+    retryCount++;  // 增加重试计数
+    console.log(`启动失败，正在重试第 ${retryCount} 次...`);
+    startDeviceMonitor();
+    return null;
+  }
+}
+
+// 停止设备监听
+function stopDeviceMonitor() {
+  if (deviceMonitorProcess) {
+    console.log('停止设备监听...');
+    deviceMonitorProcess.kill();
+    deviceMonitorProcess = null;
+    retryCount = 0;  // 重置重试计数
+    return true;
+  }
+  return false;
+}
+
 module.exports = {
   getDeviceProperty,
   getDeviceBatteryLevel,
@@ -429,5 +516,7 @@ module.exports = {
   getDevicePhoneInfo,
   refreshDeviceList,
   getSelectedDeviceId,
-  executeAdbCommand
+  executeAdbCommand,
+  startDeviceMonitor,
+  stopDeviceMonitor
 }; 

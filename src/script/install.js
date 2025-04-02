@@ -1,21 +1,16 @@
-const { exec } = require('child_process');
-const { getAdbCommand } = require('./settings.js');
-const { showLoading, removeLoading, showError, showToast } = require('./utils.js');
-const { getSelectedDeviceId } = require('./device.js');
+const {exec} = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const AdmZip = require('adm-zip');
+const {getAdbCommand} = require('./settings.js');
+const {showLoading, removeLoading, showError, showToast, getTempDir} = require('./utils.js');
+const {getSelectedDeviceId} = require('./device.js');
 
 // 安装 APK
-function installApk(apkPath) {
+function installApk(deviceId, apkPath) {
   return new Promise((resolve, reject) => {
     const adbCommand = getAdbCommand();
-    
-    // 获取当前选中的设备ID
-    const deviceId = getSelectedDeviceId();
-    if (!deviceId) {
-      reject('未选择设备，请在设备列表中选择一台设备');
-      return;
-    }
-    
-    // 使用 Node.js 的 child_process 执行命令，带上设备ID
     exec(`${adbCommand} -s ${deviceId} install -r "${apkPath}"`, (error, stdout, stderr) => {
       if (error) {
         reject(error.message);
@@ -30,8 +25,263 @@ function installApk(apkPath) {
   });
 }
 
+// 安装 APKS
+function installApks(deviceId, apkPath) {
+  return new Promise((resolve, reject) => {
+    try {
+      // 创建临时目录
+      const baseDir = getTempDir();
+      const tempDir = path.join(baseDir, `androbox_apks_${Date.now()}`);
+      fs.mkdirSync(tempDir, {recursive: true});
+
+      // 解压 APKS 文件
+      const zip = new AdmZip(apkPath);
+      zip.extractAllTo(tempDir, true);
+
+      // 查找 base.apk 主 APK 文件
+      let baseApkFile = '';
+      const baseApkPath = path.join(tempDir, 'base.apk');
+      if (fs.existsSync(baseApkPath)) {
+        baseApkFile = baseApkPath;
+        console.log('找到主 APK: base.apk');
+      }
+
+      // 查找所有 APK 文件
+      const apkFiles = fs.readdirSync(tempDir)
+        .filter(file => file.toLowerCase().endsWith('.apk'))
+        .map(file => path.join(tempDir, file));
+
+      if (apkFiles.length === 0) {
+        fs.rmdirSync(tempDir, {recursive: true});
+        reject(new Error('APKS 文件中未找到任何 APK 文件'));
+        return;
+      }
+
+      // 如果找到主 APK，确保它在列表的最前面
+      if (baseApkFile && fs.existsSync(baseApkFile)) {
+        // 先从列表中移除主 APK（如果已存在）
+        const baseApkIndex = apkFiles.indexOf(baseApkFile);
+        if (baseApkIndex !== -1) {
+          apkFiles.splice(baseApkIndex, 1);
+        }
+        // 将主 APK 添加到列表开头
+        apkFiles.unshift(baseApkFile);
+        console.log('已将主 APK 放置在安装列表最前面');
+      }
+
+      // 使用 adb install-multiple 命令安装多个 APK
+      const adbCommand = getAdbCommand();
+      const apkPathsStr = apkFiles.map(file => `"${file}"`).join(' ');
+      const command = `${adbCommand} -s ${deviceId} install-multiple -r ${apkPathsStr}`;
+
+      exec(command, (error, stdout, stderr) => {
+        // 安装完成后删除临时目录
+        try {
+          fs.rmdirSync(tempDir, {recursive: true});
+        } catch (cleanupError) {
+          console.error('清理临时文件失败:', cleanupError);
+        }
+
+        if (error) {
+          reject(error.message);
+          return;
+        }
+        if (stderr) {
+          reject(stderr);
+          return;
+        }
+        resolve(stdout);
+      });
+    } catch (error) {
+      reject(error.message || error);
+    }
+  });
+}
+
+// 安装 APKM
+function installApkm(deviceId, apkPath) {
+  return new Promise((resolve, reject) => {
+    try {
+      // 创建临时目录
+      const baseDir = getTempDir();
+      const tempDir = path.join(baseDir, `androbox_apkm_${Date.now()}`);
+      fs.mkdirSync(tempDir, {recursive: true});
+
+      // 解压 APKM 文件
+      const zip = new AdmZip(apkPath);
+      zip.extractAllTo(tempDir, true);
+
+      // 查找 base.apk 主 APK 文件
+      let baseApkFile = '';
+      const baseApkPath = path.join(tempDir, 'base.apk');
+      if (fs.existsSync(baseApkPath)) {
+        baseApkFile = baseApkPath;
+        console.log('找到主 APK: base.apk');
+      }
+
+      // 查找所有 APK 文件
+      const apkFiles = fs.readdirSync(tempDir)
+        .filter(file => file.toLowerCase().endsWith('.apk'))
+        .map(file => path.join(tempDir, file));
+
+      if (apkFiles.length === 0) {
+        fs.rmdirSync(tempDir, {recursive: true});
+        reject(new Error('APKM 文件中未找到任何 APK 文件'));
+        return;
+      }
+
+      // 如果找到主 APK，确保它在列表的最前面
+      if (baseApkFile && fs.existsSync(baseApkFile)) {
+        // 先从列表中移除主 APK（如果已存在）
+        const baseApkIndex = apkFiles.indexOf(baseApkFile);
+        if (baseApkIndex !== -1) {
+          apkFiles.splice(baseApkIndex, 1);
+        }
+        // 将主 APK 添加到列表开头
+        apkFiles.unshift(baseApkFile);
+        console.log('已将主 APK 放置在安装列表最前面');
+      }
+
+      // 使用 adb install-multiple 命令安装多个 APK
+      const adbCommand = getAdbCommand();
+      const apkPathsStr = apkFiles.map(file => `"${file}"`).join(' ');
+      const command = `${adbCommand} -s ${deviceId} install-multiple -r ${apkPathsStr}`;
+
+      exec(command, (error, stdout, stderr) => {
+        // 安装完成后删除临时目录
+        try {
+          fs.rmdirSync(tempDir, {recursive: true});
+        } catch (cleanupError) {
+          console.error('清理临时文件失败:', cleanupError);
+        }
+
+        if (error) {
+          reject(error.message);
+          return;
+        }
+        if (stderr) {
+          reject(stderr);
+          return;
+        }
+        resolve(stdout);
+      });
+    } catch (error) {
+      reject(error.message || error);
+    }
+  });
+}
+
+// 安装 XAPK
+function installXapk(deviceId, apkPath) {
+  return new Promise((resolve, reject) => {
+    try {
+      // 创建临时目录
+      const baseDir = getTempDir();
+      const tempDir = path.join(baseDir, `androbox_xapk_${Date.now()}`);
+      fs.mkdirSync(tempDir, {recursive: true});
+
+      // 解压 XAPK 文件
+      const zip = new AdmZip(apkPath);
+      zip.extractAllTo(tempDir, true);
+
+      // 先查找主 APK 文件（通常在根目录下或者有特定名称）
+      let baseApkFile = '';
+      try {
+        // 尝试读取 manifest.json 查找主 APK
+        const manifestPath = path.join(tempDir, 'manifest.json');
+        if (fs.existsSync(manifestPath)) {
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+          // 优先检查 split_apks 数组，查找 id 为 base 的主 APK
+          if (manifest.split_apks && Array.isArray(manifest.split_apks)) {
+            const baseApk = manifest.split_apks.find(apk => apk.id === 'base');
+            if (baseApk && baseApk.file) {
+              baseApkFile = path.join(tempDir, baseApk.file);
+              console.log('从 split_apks 找到主 APK:', baseApk.file);
+            }
+          }
+        }
+      } catch (manifestError) {
+        console.error('读取 XAPK 清单文件失败:', manifestError);
+      }
+
+      // 如果未找到主 APK，则查找所有 APK
+      const apkFiles = fs.readdirSync(tempDir)
+        .filter(file => file.toLowerCase().endsWith('.apk'))
+        .map(file => path.join(tempDir, file));
+
+      // 也检查 Android/obb 目录下的 APK 文件
+      const obbDir = path.join(tempDir, 'Android', 'obb');
+      if (fs.existsSync(obbDir)) {
+        // 处理 obb 文件...
+        const packageDirs = fs.readdirSync(obbDir);
+        for (const packageDir of packageDirs) {
+          const packagePath = path.join(obbDir, packageDir);
+          if (fs.statSync(packagePath).isDirectory()) {
+            const obbFiles = fs.readdirSync(packagePath)
+              .filter(file => file.endsWith('.obb'));
+
+            // 复制 OBB 文件到设备
+            for (const obbFile of obbFiles) {
+              const obbFilePath = path.join(packagePath, obbFile);
+              const adbCommand = getAdbCommand();
+              // 确保目标目录存在
+              exec(`${adbCommand} -s ${deviceId} shell mkdir -p /sdcard/Android/obb/${packageDir}`);
+              // 复制文件
+              exec(`${adbCommand} -s ${deviceId} push "${obbFilePath}" /sdcard/Android/obb/${packageDir}/`);
+            }
+          }
+        }
+      }
+
+      // 添加主 APK 到列表前面（如果找到）
+      if (baseApkFile && fs.existsSync(baseApkFile)) {
+        // 移除可能已存在的主 APK 引用
+        const baseApkIndex = apkFiles.indexOf(baseApkFile);
+        if (baseApkIndex !== -1) {
+          apkFiles.splice(baseApkIndex, 1);
+        }
+        // 将主 APK 添加到列表开头
+        apkFiles.unshift(baseApkFile);
+      }
+
+      if (apkFiles.length === 0) {
+        fs.rmdirSync(tempDir, {recursive: true});
+        reject(new Error('XAPK 文件中未找到任何 APK 文件'));
+        return;
+      }
+
+      // 使用 adb install-multiple 命令安装多个 APK
+      const adbCommand = getAdbCommand();
+      const apkPathsStr = apkFiles.map(file => `"${file}"`).join(' ');
+      const command = `${adbCommand} -s ${deviceId} install-multiple -r ${apkPathsStr}`;
+
+      exec(command, (error, stdout, stderr) => {
+        // 安装完成后删除临时目录
+        try {
+          fs.rmdirSync(tempDir, {recursive: true});
+        } catch (cleanupError) {
+          console.error('清理临时文件失败:', cleanupError);
+        }
+
+        if (error) {
+          reject(error.message);
+          return;
+        }
+        if (stderr) {
+          reject(stderr);
+          return;
+        }
+        resolve(stdout);
+      });
+    } catch (error) {
+      reject(error.message || error);
+    }
+  });
+}
+
 // 处理安装 APK 的 UI 逻辑
-function handleInstallApk(apkPath) {
+function handleInstallApk(filePath) {
   // 清除之前的错误信息
   const apkCard = document.querySelector('#install-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
@@ -43,8 +293,34 @@ function handleInstallApk(apkPath) {
   // 显示加载中
   showLoading(apkCard, '正在安装 APK...');
 
-  // 安装 APK
-  return installApk(apkPath)
+  const deviceId = getSelectedDeviceId();
+  // 提取文件扩展名
+  const filename = filePath.split(/[\\/]/).pop();
+  const extension = filename.toLowerCase().split('.').pop();
+
+  // 根据文件类型选择安装方法
+  let installPromise;
+  switch (extension) {
+    case 'apk':
+      installPromise = installApk(deviceId, filePath);
+      break;
+    case 'apks':
+      installPromise = installApks(deviceId, filePath);
+      break;
+    case 'apkm':
+      installPromise = installApkm(deviceId, filePath);
+      break;
+    case 'xapk':
+      installPromise = installXapk(deviceId, filePath);
+      break;
+    default:
+      removeLoading();
+      showError(apkCard, `不支持的文件格式: ${extension}`, 0);
+      return Promise.reject(new Error(`不支持的文件格式: ${extension}`));
+  }
+
+  // 处理安装结果
+  return installPromise
     .then(result => {
       // 移除加载提示
       removeLoading();
@@ -60,7 +336,7 @@ function handleInstallApk(apkPath) {
         // 显示警告信息
         showError(apkCard, '安装可能失败，请检查设备连接状态', 0); // 0 表示不自动移除
       }
-      
+
       return result;
     })
     .catch(error => {
@@ -71,20 +347,20 @@ function handleInstallApk(apkPath) {
       const errorMsg = error.toString();
       showError(apkCard, errorMsg, 0); // 0 表示不自动移除
       console.error('安装 APK 出错:', error);
-      
+
       // 如果是未选择设备的错误，添加一个按钮允许用户跳转到设备页面
       if (errorMsg.includes('未选择设备')) {
         // 添加跳转到设备页面的按钮
         const deviceBtn = document.createElement('button');
         deviceBtn.innerText = '前往设备页面选择设备';
         deviceBtn.className = 'btn btn-primary mt-3';
-        deviceBtn.addEventListener('click', function() {
+        deviceBtn.addEventListener('click', function () {
           // 切换到设备标签页
           document.querySelector('.tab-button[data-tab="devices"]').click();
         });
         apkCard.appendChild(deviceBtn);
       }
-      
+
       throw error;
     });
 }
@@ -203,24 +479,24 @@ function getDevicePackages(deviceId, onlySystem = false, onlyNonSystem = false) 
     try {
       const adbCommand = getAdbCommand();
       let cmd = `${adbCommand} -s ${deviceId} shell pm list packages`;
-      
+
       if (onlySystem) {
         cmd += ' -s';
       } else if (onlyNonSystem) {
         cmd += ' -3';
       }
-      
+
       exec(cmd, (error, stdout, stderr) => {
         if (error) {
           reject(error);
           return;
         }
-        
+
         // 处理输出
         const packages = stdout.split('\n')
           .filter(line => line.startsWith('package:'))
           .map(line => line.replace('package:', '').trim());
-        
+
         resolve(packages);
       });
     } catch (error) {
@@ -233,42 +509,55 @@ function getDevicePackages(deviceId, onlySystem = false, onlyNonSystem = false) 
 function initDropZone(dropZoneId, callback) {
   const dropZone = document.getElementById(dropZoneId);
   if (!dropZone) return;
-  
+
   // 拖动进入区域事件
   dropZone.addEventListener('dragenter', (e) => {
     e.preventDefault();
     e.stopPropagation();
     dropZone.classList.add('drop-zone-hover');
   });
-  
+
   // 拖动在区域上方事件
   dropZone.addEventListener('dragover', (e) => {
     e.preventDefault();
     e.stopPropagation();
     dropZone.classList.add('drop-zone-hover');
   });
-  
+
   // 拖动离开区域事件
   dropZone.addEventListener('dragleave', (e) => {
     e.preventDefault();
     e.stopPropagation();
     dropZone.classList.remove('drop-zone-hover');
   });
-  
+
   // 松开拖动事件（放下文件）
   dropZone.addEventListener('drop', (e) => {
     e.preventDefault();
     e.stopPropagation();
     dropZone.classList.remove('drop-zone-hover');
-    
+
     const files = e.dataTransfer.files;
     if (files.length > 0) {
       const file = files[0];
-      // 检查是否为 APK 文件
-      if (file.path && file.path.toLowerCase().endsWith('.apk')) {
-        callback(file.path);
+      // 检查是否为支持的文件类型
+      const filePath = file.path;
+      const fileExt = path.extname(filePath).toLowerCase();
+
+      if (fileExt === '.apk') {
+        // 处理 APK 文件
+        callback(filePath, 'apk');
+      } else if (fileExt === '.apks') {
+        // 处理 APKS 文件
+        callback(filePath, 'apks');
+      } else if (fileExt === '.apkm') {
+        // 处理 APKM 文件
+        callback(filePath, 'apkm');
+      } else if (fileExt === '.xapk') {
+        // 处理 XAPK 文件
+        callback(filePath, 'xapk');
       } else {
-        showToast('请选择有效的 APK 文件');
+        showToast('仅支持 .apk, .apks, .apkm 和 .xapk 文件类型');
       }
     }
   });
@@ -276,6 +565,9 @@ function initDropZone(dropZoneId, callback) {
 
 module.exports = {
   installApk,
+  installApks,
+  installApkm,
+  installXapk,
   handleInstallApk,
   initDropZone,
   uninstallPackage,

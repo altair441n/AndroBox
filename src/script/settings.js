@@ -86,14 +86,10 @@ function checkAaptInPath() {
 
 // 根据操作系统设置输入框的占位符
 function setPlaceholdersByPlatform() {
-  // 获取平台
   const platform = getPlatform();
-
-  // 获取输入框元素
   const adbPathInput = document.getElementById('adb-path');
   const aaptPathInput = document.getElementById('aapt-path');
 
-  // 根据平台直接设置对应的占位符文本
   if (platform === 'win32') {
     // Windows 平台
     adbPathInput.placeholder = "例如：C:\\Users\\用户名\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
@@ -103,7 +99,7 @@ function setPlaceholdersByPlatform() {
     adbPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/platform-tools/adb";
     aaptPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/build-tools/版本号/aapt";
   } else {
-    // Linux 或其他平台
+    // Linux 和其他平台
     adbPathInput.placeholder = "例如：/home/用户名/Android/sdk/platform-tools/adb";
     aaptPathInput.placeholder = "例如：/home/用户名/Android/sdk/build-tools/版本号/aapt";
   }

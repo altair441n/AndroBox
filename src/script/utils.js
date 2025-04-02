@@ -1,5 +1,6 @@
 const process = require('process');
 const {execSync} = require('child_process');
+const os = require('os');
 
 // 检查是否为深色模式
 function initDarkMode() {
@@ -224,6 +225,17 @@ function getPlatform() {
   return 'linux';
 }
 
+// 获取临时目录
+function getTempDir() {
+  try {
+    // 优先使用 utools 的临时目录
+    return utools.getPath('temp');
+  } catch (error) {
+    // 如果不可用，则回退到系统临时目录
+    return os.tmpdir();
+  }
+}
+
 // 导出所有函数
 module.exports = {
   initDarkMode,
@@ -237,5 +249,6 @@ module.exports = {
   switchToTab,
   copySignature,
   loadEnvPath,
-  getPlatform
+  getPlatform,
+  getTempDir
 };

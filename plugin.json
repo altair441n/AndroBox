@@ -19,7 +19,7 @@
           "type": "files",
           "label": "安装 APK",
           "fileType": "file",
-          "match": "/\\.apk$/i",
+          "match": "/\\.(apk|apks|apkm|xapk)$/i",
           "minLength": 1,
           "maxLength": 1
         }

@@ -5,7 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // 获取 services 对象
   services = window.services;
   // 初始化
-  init()
+  init();
   // 绑定所有事件监听器
   bindEvents();
 });
@@ -18,10 +18,10 @@ function init() {
   // 加载环境变量 PATH
   services.loadEnvPath();
   // 初始化检查和加载
+  services.startDeviceMonitor();
   services.setPlaceholdersByPlatform();
   services.checkAdbStatus();
   services.checkAaptStatus();
-  services.refreshDeviceList();
 
   initPaths();
   initDropZones();
@@ -64,7 +64,7 @@ function bindEvents() {
   document.getElementById('select-install-apk').addEventListener('click', function () {
     const result = utools.showOpenDialog({
       title: '选择 APK 文件',
-      filters: [{name: 'APK 文件', extensions: ['apk']}],
+      filters: [{name: 'APK 文件', extensions: ['apk', 'apks', 'apkm', 'xapk']}],
       properties: ['openFile']
     });
 
@@ -155,4 +155,4 @@ function bindEvents() {
       services.analyzeAndDisplayApkInfo(apkPath);
     }
   });
-} 
+}

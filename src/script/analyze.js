@@ -4,17 +4,7 @@ const {exec, execSync} = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 const {getAaptCommand, getAdbCommand} = require('./settings.js');
-
-// 获取临时目录
-function getTempDir() {
-  try {
-    // 优先使用 utools 的临时目录
-    return utools.getPath('temp');
-  } catch (error) {
-    // 如果不可用，则回退到系统临时目录
-    return os.tmpdir();
-  }
-}
+const {getTempDir} = require('./utils.js');
 
 // 格式化文件大小
 function formatFileSize(bytes) {
@@ -175,13 +165,13 @@ function calculateFileHashes(filePath) {
 // 获取 APK 签名信息
 function getApkSignature(apkPath) {
   return new Promise((resolve, reject) => {
-    const tempDir = getTempDir();
-
+    const baseDir = getTempDir();
+    
     // 创建临时目录
-    const tempApkDir = path.join(tempDir, `apk_signature_${Date.now()}`);
+    const tempDir = path.join(baseDir, `apk_signature_${Date.now()}`);
     try {
-      if (!fs.existsSync(tempApkDir)) {
-        fs.mkdirSync(tempApkDir, {recursive: true});
+      if (!fs.existsSync(tempDir)) {
+        fs.mkdirSync(tempDir, {recursive: true});
       }
 
       // 尝试使用 keytool 获取签名信息
@@ -213,14 +203,14 @@ function getApkSignature(apkPath) {
 
             // 如果所有方法都失败，尝试使用 adb 的方法
             // 1. 解压 APK 到临时目录
-            exec(`unzip -q "${apkPath}" -d "${tempApkDir}"`, (error4, stdout4, stderr4) => {
+            exec(`unzip -q "${apkPath}" -d "${tempDir}"`, (error4, stdout4, stderr4) => {
               if (error4) {
                 reject('无法解压 APK 文件');
                 return;
               }
 
               // 2. 检查签名文件
-              const rsaFiles = findSignatureFiles(tempApkDir);
+              const rsaFiles = findSignatureFiles(tempDir);
               if (rsaFiles.length === 0) {
                 reject('找不到签名文件');
                 return;
@@ -235,8 +225,8 @@ function getApkSignature(apkPath) {
               } finally {
                 // 清理临时目录
                 try {
-                  if (fs.existsSync(tempApkDir)) {
-                    fs.rmSync(tempApkDir, {recursive: true, force: true});
+                  if (fs.existsSync(tempDir)) {
+                    fs.rmSync(tempDir, {recursive: true, force: true});
                   }
                 } catch (e) {
                   console.error('清理临时目录失败: ', e);
@@ -400,14 +390,14 @@ function parseApkInfo(output) {
 // 提取 APK 图标
 function extractApkIcon(apkPath, existingBadgingInfo = null) {
   return new Promise(async (resolve, reject) => {
-    const tempDir = getTempDir();
-    const tempApkDir = path.join(tempDir, `apk_icon_${Date.now()}`);
+    const baseDir = getTempDir();
+    const tempDir = path.join(baseDir, `apk_icon_${Date.now()}`);
     const aaptCommand = getAaptCommand();
 
     // 创建临时目录
     try {
-      if (!fs.existsSync(tempApkDir)) {
-        fs.mkdirSync(tempApkDir, {recursive: true});
+      if (!fs.existsSync(tempDir)) {
+        fs.mkdirSync(tempDir, {recursive: true});
       }
 
       console.log('开始提取 APK 图标: ', apkPath);
@@ -420,7 +410,7 @@ function extractApkIcon(apkPath, existingBadgingInfo = null) {
 
       if (!badgingInfo.success) {
         console.error('无法获取 APK 信息: ', badgingInfo.error);
-        cleanup(tempApkDir);
+        cleanup(tempDir);
         resolve(null);
         return;
       }
@@ -513,8 +503,8 @@ function extractApkIcon(apkPath, existingBadgingInfo = null) {
 
             // 解压图标文件
             try {
-              execSync(`unzip -q "${apkPath}" "${imgPath}" -d "${tempApkDir}"`, {encoding: 'utf8'});
-              const extractedIconPath = path.join(tempApkDir, imgPath);
+              execSync(`unzip -q "${apkPath}" "${imgPath}" -d "${tempDir}"`, {encoding: 'utf8'});
+              const extractedIconPath = path.join(tempDir, imgPath);
 
               if (fs.existsSync(extractedIconPath)) {
                 console.log(`成功提取 APK 的图标文件: ${imgPath}`);
@@ -534,52 +524,51 @@ function extractApkIcon(apkPath, existingBadgingInfo = null) {
       // 检查是否已经找到图标，如果没有则返回 null
       if (!iconPath) {
         console.log('无法找到任何有效图标');
-        cleanup(tempApkDir);
+        cleanup(tempDir);
         resolve(null);
         return;
       }
 
-      // 处理找到的图标
       console.log('提取图标: ', iconPath);
 
       // 检查图标路径是否是绝对路径（从临时目录中解压的）
-      if (iconPath.startsWith(tempApkDir)) {
+      if (iconPath.startsWith(tempDir)) {
         // 已经解压的文件，直接处理
-        const result = await processImageFile(iconPath, tempApkDir);
+        const result = await processImageFile(iconPath, tempDir);
         resolve(result);
       } else {
         // 需要从 APK 中解压
-        exec(`unzip -q "${apkPath}" "${iconPath}" -d "${tempApkDir}"`, async (unzipError) => {
+        exec(`unzip -q "${apkPath}" "${iconPath}" -d "${tempDir}"`, async (unzipError) => {
           if (unzipError) {
             console.error('解压图标文件失败: ', unzipError);
-            cleanup(tempApkDir);
+            cleanup(tempDir);
             resolve(null);
             return;
           }
 
-          const extractedIconPath = path.join(tempApkDir, iconPath);
+          const extractedIconPath = path.join(tempDir, iconPath);
           if (!fs.existsSync(extractedIconPath)) {
             console.error('找不到解压后的图标: ', extractedIconPath);
-            cleanup(tempApkDir);
+            cleanup(tempDir);
             resolve(null);
             return;
           }
 
-          const result = await processImageFile(extractedIconPath, tempApkDir);
+          const result = await processImageFile(extractedIconPath, tempDir);
           resolve(result);
         });
       }
     } catch (error) {
       console.error('提取 APK 图标过程中出错: ', error);
       // 尝试清理
-      cleanup(tempApkDir);
+      cleanup(tempDir);
       resolve(null);
     }
   });
 }
 
 // 处理图像文件并转换为 Base64
-function processImageFile(filePath, tempApkDir) {
+function processImageFile(filePath, tempDir) {
   return new Promise((resolve, reject) => {
     console.log('处理图像文件: ', filePath);
 
@@ -587,7 +576,7 @@ function processImageFile(filePath, tempApkDir) {
       // 检查文件是否存在
       if (!fs.existsSync(filePath)) {
         console.error('图标文件不存在: ', filePath);
-        cleanup(tempApkDir);
+        cleanup(tempDir);
         resolve(null);
         return;
       }
@@ -595,7 +584,7 @@ function processImageFile(filePath, tempApkDir) {
       // 跳过不支持的格式
       if (filePath.endsWith('.xml')) {
         console.log('跳过不支持的格式: ', filePath);
-        cleanup(tempApkDir);
+        cleanup(tempDir);
         resolve(null);
         return;
       }
@@ -606,7 +595,7 @@ function processImageFile(filePath, tempApkDir) {
       // 验证图像数据
       if (!validateImageData(iconData)) {
         console.error('无效的图像数据');
-        cleanup(tempApkDir);
+        cleanup(tempDir);
         resolve(null);
         return;
       }
@@ -625,11 +614,11 @@ function processImageFile(filePath, tempApkDir) {
       console.log('成功提取图标，Base64 长度: ', iconBase64.length);
 
       // 清理并返回结果
-      cleanup(tempApkDir);
+      cleanup(tempDir);
       resolve(iconBase64);
     } catch (error) {
       console.error('处理图像文件时出错: ', error);
-      cleanup(tempApkDir);
+      cleanup(tempDir);
       resolve(null);
     }
   });

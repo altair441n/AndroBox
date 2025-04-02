@@ -50,6 +50,8 @@ window.services = {
   refreshDeviceList: device.refreshDeviceList,
   getSelectedDeviceId: device.getSelectedDeviceId,
   executeAdbCommand: device.executeAdbCommand,
+  startDeviceMonitor: device.startDeviceMonitor,
+  stopDeviceMonitor: device.stopDeviceMonitor,
 
   // APK 分析相关函数
   getApkInfo: analyze.getApkInfo,
