@@ -10,7 +10,7 @@ function initDarkMode() {
   } else {
     document.body.classList.remove('dark-mode');
   }
-  
+
   // 监听系统主题变化
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
     if (e.matches) {
@@ -28,7 +28,7 @@ function initTabs() {
       // 移除所有活动标签
       document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-      
+
       // 激活当前标签
       button.classList.add('active');
       const tabId = button.getAttribute('data-tab');
@@ -61,14 +61,14 @@ function showError(container, message, duration = 3000) {
   errorDiv.innerHTML = `<strong>错误:</strong> ${message}`;
   errorDiv.className = 'alert alert-danger';
   container.appendChild(errorDiv);
-  
+
   // 如果 duration 大于 0，则设置自动移除
   if (duration > 0) {
     setTimeout(() => {
       errorDiv.remove();
     }, duration);
   }
-  
+
   return errorDiv;
 }
 
@@ -78,9 +78,9 @@ function showToast(message, duration = 1500) {
   toast.className = 'toast';
   toast.textContent = message;
   document.body.appendChild(toast);
-  
+
   setTimeout(() => toast.classList.add('show'), 10);
-  
+
   setTimeout(() => {
     toast.classList.remove('show');
     setTimeout(() => toast.remove(), 300);
@@ -115,7 +115,7 @@ function toggleSignatureFormat(elementId) {
 function switchToTab(tabId) {
   document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-  
+
   document.querySelector(`.tab-button[data-tab="${tabId}"]`).classList.add('active');
   document.getElementById(tabId).classList.add('active');
 }
@@ -124,7 +124,7 @@ function switchToTab(tabId) {
 function copySignature(elementId) {
   const element = document.getElementById(elementId);
   const text = element.textContent;
-  
+
   if (!text || text === '未知' || text === '获取失败') {
     showToast('无效的签名内容');
     return;
@@ -155,27 +155,27 @@ function loadEnvPath() {
       if (platform === 'darwin') {
         // macOS 系统的配置文件
         configFiles = [
-          { file: '~/.zshenv', shell: '/bin/zsh' },
-          { file: '~/.zshrc', shell: '/bin/zsh' },
-          { file: '~/.bash_profile', shell: '/bin/bash' },
-          { file: '~/.bashrc', shell: '/bin/bash' },
-          { file: '~/.profile', shell: '/bin/bash' }
+          {file: '~/.zshenv', shell: '/bin/zsh'},
+          {file: '~/.zshrc', shell: '/bin/zsh'},
+          {file: '~/.bash_profile', shell: '/bin/bash'},
+          {file: '~/.bashrc', shell: '/bin/bash'},
+          {file: '~/.profile', shell: '/bin/bash'}
         ];
       } else {
         // Linux 或其他 Unix-like 系统的配置文件
         configFiles = [
-          { file: '~/.bashrc', shell: '/bin/bash' },
-          { file: '~/.profile', shell: '/bin/bash' },
-          { file: '~/.bash_profile', shell: '/bin/bash' },
-          { file: '~/.zshrc', shell: '/bin/zsh' },
-          { file: '~/.zshenv', shell: '/bin/zsh' }
+          {file: '~/.bashrc', shell: '/bin/bash'},
+          {file: '~/.profile', shell: '/bin/bash'},
+          {file: '~/.bash_profile', shell: '/bin/bash'},
+          {file: '~/.zshrc', shell: '/bin/zsh'},
+          {file: '~/.zshenv', shell: '/bin/zsh'}
         ];
       }
 
       // 尝试从所有配置文件获取 PATH (共享逻辑)
       configFiles.forEach(config => {
         try {
-          const envPath = execSync(`source ${config.file} 2>/dev/null && echo $PATH`, { shell: config.shell }).toString().trim();
+          const envPath = execSync(`source ${config.file} 2>/dev/null && echo $PATH`, {shell: config.shell}).toString().trim();
           if (envPath) {
             console.log(`从 ${config.file} 获取到 PATH`);
             pathsFromConfig.push(envPath);
@@ -217,7 +217,7 @@ function getPlatform() {
   } catch (e) {
     // 忽略错误
   }
-  
+
   // 如果 process 未定义，使用浏览器 API
   const userAgent = window.navigator.platform.toLowerCase();
   if (userAgent.includes('win')) return 'win32';

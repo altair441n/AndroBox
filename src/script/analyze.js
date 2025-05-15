@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const {exec, execSync} = require('child_process');
-const os = require('os');
 const crypto = require('crypto');
+const AdmZip = require('adm-zip');
 const {getAaptCommand, getAdbCommand} = require('./settings.js');
 const {getTempDir} = require('./utils.js');
 
@@ -96,7 +96,7 @@ function getApkInfo(apkPath) {
       const badgingInfo = await getApkBadgingInfo(apkPath);
 
       // 提取 APK 图标
-      const iconBase64 = await extractApkIcon(apkPath, badgingInfo);
+      const iconBase64 = await getApkIcon(apkPath, badgingInfo);
 
       if (!badgingInfo.success) {
         // 如果获取 badging 信息失败，返回基本信息
@@ -166,7 +166,7 @@ function calculateFileHashes(filePath) {
 function getApkSignature(apkPath) {
   return new Promise((resolve, reject) => {
     const baseDir = getTempDir();
-    
+
     // 创建临时目录
     const tempDir = path.join(baseDir, `apk_signature_${Date.now()}`);
     try {
@@ -388,7 +388,7 @@ function parseApkInfo(output) {
 }
 
 // 提取 APK 图标
-function extractApkIcon(apkPath, existingBadgingInfo = null) {
+function getApkIcon(apkPath, existingBadgingInfo = null) {
   return new Promise(async (resolve, reject) => {
     const baseDir = getTempDir();
     const tempDir = path.join(baseDir, `apk_icon_${Date.now()}`);
@@ -654,7 +654,7 @@ function cleanup(tempDir) {
 }
 
 // 分析 APK 并显示信息的公共函数
-function analyzeAndDisplayApkInfo(apkPath) {
+function analyze(apkPath) {
   // 清除之前的错误信息
   const apkCard = document.querySelector('#analyze-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
@@ -662,16 +662,29 @@ function analyzeAndDisplayApkInfo(apkPath) {
 
   // 隐藏之前的结果
   document.getElementById('apk-info').style.display = 'none';
+  
+  // 禁用选择文件和重新分析按钮
+  const selectBtn = document.getElementById('select-analyze-apk');
+  const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
+  if (selectBtn) selectBtn.disabled = true;
+  if (reanalyzeBtn) reanalyzeBtn.disabled = true;
 
   // 显示加载中
-  const { showLoading, removeLoading, showError, formatHash } = require('./utils');
+  const {showLoading, removeLoading, showError, formatHash} = require('./utils');
   showLoading(apkCard, '正在分析 APK 文件...');
 
-  // 获取 APK 信息
-  return getApkInfo(apkPath)
+  // 使用 getInfo 获取应用信息
+  return getInfo(apkPath)
     .then(info => {
       // 移除加载提示
       removeLoading();
+      
+      // 启用选择文件和重新分析按钮
+      if (selectBtn) selectBtn.disabled = false;
+      if (reanalyzeBtn) {
+        reanalyzeBtn.disabled = false;
+        reanalyzeBtn.dataset.apkPath = apkPath;
+      }
 
       // 显示 APK 基本信息
       const iconImg = document.getElementById('apk-icon-img');
@@ -747,6 +760,10 @@ function analyzeAndDisplayApkInfo(apkPath) {
     .catch(error => {
       // 移除加载提示
       removeLoading();
+      
+      // 启用选择文件和重新分析按钮
+      if (selectBtn) selectBtn.disabled = false;
+      if (reanalyzeBtn) reanalyzeBtn.disabled = false;
 
       // 显示错误信息（不会自动移除）
       showError(apkCard, '分析失败: ' + error, 0); // 0 表示不自动移除
@@ -755,7 +772,304 @@ function analyzeAndDisplayApkInfo(apkPath) {
     });
 }
 
+// 检查是否存在独立的icon.png并优先使用它
+function checkAndUseIconPng(tempDir, apkInfo) {
+  // 检查是否存在icon.png，优先使用它作为图标
+  const iconPath = path.join(tempDir, 'icon.png');
+  if (fs.existsSync(iconPath)) {
+    try {
+      console.log(`找到独立的icon.png，使用它作为应用图标: ${iconPath}`);
+      const iconData = fs.readFileSync(iconPath);
+      if (validateImageData(iconData)) {
+        apkInfo.iconBase64 = `data:image/png;base64,${iconData.toString('base64')}`;
+        return true;
+      }
+    } catch (iconError) {
+      console.error('读取icon.png出错:', iconError);
+    }
+  }
+  return false;
+}
+
+// 提取并分析 APKS 文件
+function getApksInfo(packagePath) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      // 创建临时目录
+      const baseDir = getTempDir();
+      const tempDir = path.join(baseDir, `androbox_apks_${Date.now()}`);
+      fs.mkdirSync(tempDir, {recursive: true});
+
+      console.log('正在解压 APKS 文件到临时目录...');
+
+      // 解压文件
+      const zip = new AdmZip(packagePath);
+      zip.extractAllTo(tempDir, true);
+
+      // 查找主 APK 文件
+      let baseApkFile = '';
+
+      // 查找 base.apk
+      const baseApkPath = path.join(tempDir, 'base.apk');
+      if (fs.existsSync(baseApkPath)) {
+        baseApkFile = baseApkPath;
+        console.log('找到主 APK: base.apk');
+      } else {
+        // 查找所有 APK 文件
+        const apkFiles = findAllApksInDirectory(tempDir);
+
+        if (apkFiles.length > 0) {
+          // 使用第一个 APK 文件
+          baseApkFile = apkFiles[0];
+          console.log('使用发现的第一个 APK 文件:', baseApkFile);
+        }
+      }
+
+      if (!baseApkFile || !fs.existsSync(baseApkFile)) {
+        cleanup(tempDir);
+        reject(new Error('APKS 文件中未找到有效的 APK 文件'));
+        return;
+      }
+
+      // 分析找到的 APK 文件
+      console.log('开始分析从 APKS 中提取的 APK:', baseApkFile);
+      const apkInfo = await getApkInfo(baseApkFile);
+
+      // 检查是否存在独立的icon.png
+      checkAndUseIconPng(tempDir, apkInfo);
+
+      // 添加原始包文件大小信息
+      const originalPackageSize = fs.statSync(packagePath).size;
+      apkInfo.originalPackageSize = formatFileSize(originalPackageSize);
+      apkInfo.originalPackagePath = packagePath;
+      apkInfo.packageType = 'APKS';
+
+      // 清理临时目录
+      cleanup(tempDir);
+
+      // 返回分析结果
+      resolve(apkInfo);
+    } catch (error) {
+      console.error('分析 APKS 文件时出错:', error);
+      reject(error);
+    }
+  });
+}
+
+// 提取并分析 APKM 文件
+function getApkmInfo(packagePath) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      // 创建临时目录
+      const baseDir = getTempDir();
+      const tempDir = path.join(baseDir, `androbox_apkm_${Date.now()}`);
+      fs.mkdirSync(tempDir, {recursive: true});
+
+      console.log('正在解压 APKM 文件到临时目录...');
+
+      // 解压文件
+      const zip = new AdmZip(packagePath);
+      zip.extractAllTo(tempDir, true);
+
+      // 查找主 APK 文件
+      let baseApkFile = '';
+
+      // 查找 base.apk
+      const baseApkPath = path.join(tempDir, 'base.apk');
+      if (fs.existsSync(baseApkPath)) {
+        baseApkFile = baseApkPath;
+        console.log('找到主 APK: base.apk');
+      } else {
+        // 查找所有 APK 文件
+        const apkFiles = findAllApksInDirectory(tempDir);
+
+        if (apkFiles.length > 0) {
+          // 使用第一个 APK 文件
+          baseApkFile = apkFiles[0];
+          console.log('使用发现的第一个 APK 文件:', baseApkFile);
+        }
+      }
+
+      if (!baseApkFile || !fs.existsSync(baseApkFile)) {
+        cleanup(tempDir);
+        reject(new Error('APKM 文件中未找到有效的 APK 文件'));
+        return;
+      }
+
+      // 分析找到的 APK 文件
+      console.log('开始分析从 APKM 中提取的 APK:', baseApkFile);
+      const apkInfo = await getApkInfo(baseApkFile);
+
+      // 检查是否存在独立的icon.png
+      checkAndUseIconPng(tempDir, apkInfo);
+
+      // 添加原始包文件大小信息
+      const originalPackageSize = fs.statSync(packagePath).size;
+      apkInfo.originalPackageSize = formatFileSize(originalPackageSize);
+      apkInfo.originalPackagePath = packagePath;
+      apkInfo.packageType = 'APKM';
+
+      // 清理临时目录
+      cleanup(tempDir);
+
+      // 返回分析结果
+      resolve(apkInfo);
+    } catch (error) {
+      console.error('分析 APKM 文件时出错:', error);
+      reject(error);
+    }
+  });
+}
+
+// 提取并分析 XAPK 文件
+function getXapkInfo(packagePath) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      // 创建临时目录
+      const baseDir = getTempDir();
+      const tempDir = path.join(baseDir, `androbox_xapk_${Date.now()}`);
+      fs.mkdirSync(tempDir, {recursive: true});
+
+      console.log('正在解压 XAPK 文件到临时目录...');
+
+      // 解压文件
+      const zip = new AdmZip(packagePath);
+      zip.extractAllTo(tempDir, true);
+
+      // 查找主 APK 文件
+      let baseApkFile = '';
+
+      // XAPK 可能有 manifest.json 描述主 APK
+      try {
+        const manifestPath = path.join(tempDir, 'manifest.json');
+        if (fs.existsSync(manifestPath)) {
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+          // 尝试从清单中获取主 APK 路径
+          if (manifest.split_apks && Array.isArray(manifest.split_apks)) {
+            const baseApk = manifest.split_apks.find(apk => apk.id === 'base');
+            if (baseApk && baseApk.file) {
+              baseApkFile = path.join(tempDir, baseApk.file);
+              console.log('从 XAPK 清单找到主 APK:', baseApk.file);
+            }
+          } else if (manifest.package_name && manifest.name) {
+            // 清单中可能有其他格式的信息
+            console.log('XAPK 清单包含包名信息:', manifest.package_name);
+          }
+        }
+      } catch (manifestError) {
+        console.error('读取 XAPK 清单文件失败:', manifestError);
+      }
+
+      // 如果没有找到主 APK，查找 base.apk 或任意其他 APK
+      if (!baseApkFile || !fs.existsSync(baseApkFile)) {
+        const baseApkPath = path.join(tempDir, 'base.apk');
+        if (fs.existsSync(baseApkPath)) {
+          baseApkFile = baseApkPath;
+          console.log('找到主 APK: base.apk');
+        } else {
+          // 查找所有 APK 文件
+          const apkFiles = findAllApksInDirectory(tempDir);
+
+          if (apkFiles.length > 0) {
+            // 使用第一个 APK 文件
+            baseApkFile = apkFiles[0];
+            console.log('使用发现的第一个 APK 文件:', baseApkFile);
+          }
+        }
+      }
+
+      if (!baseApkFile || !fs.existsSync(baseApkFile)) {
+        cleanup(tempDir);
+        reject(new Error('XAPK 文件中未找到有效的 APK 文件'));
+        return;
+      }
+
+      // 分析找到的 APK 文件
+      console.log('开始分析从 XAPK 中提取的 APK:', baseApkFile);
+      const apkInfo = await getApkInfo(baseApkFile);
+
+      // 检查是否存在独立的icon.png
+      checkAndUseIconPng(tempDir, apkInfo);
+
+      // 添加原始包文件大小信息
+      const originalPackageSize = fs.statSync(packagePath).size;
+      apkInfo.originalPackageSize = formatFileSize(originalPackageSize);
+      apkInfo.originalPackagePath = packagePath;
+      apkInfo.packageType = 'XAPK';
+
+      // 清理临时目录
+      cleanup(tempDir);
+
+      // 返回分析结果
+      resolve(apkInfo);
+    } catch (error) {
+      console.error('分析 XAPK 文件时出错:', error);
+      reject(error);
+    }
+  });
+}
+
+// 在目录中递归查找所有 APK 文件
+function findAllApksInDirectory(dir) {
+  let results = [];
+
+  const list = fs.readdirSync(dir);
+
+  for (const file of list) {
+    const filePath = path.join(dir, file);
+    const stat = fs.statSync(filePath);
+
+    if (stat.isDirectory()) {
+      // 递归搜索子目录
+      results = results.concat(findAllApksInDirectory(filePath));
+    } else if (file.toLowerCase().endsWith('.apk')) {
+      results.push(filePath);
+    }
+  }
+
+  return results;
+}
+
+// 获取各种类型 APK 文件的信息的通用方法
+function getInfo(apkPath) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      // 获取文件扩展名
+      const filename = apkPath.split(/[\\/]/).pop();
+      const extension = filename.toLowerCase().split('.').pop();
+
+      // 根据文件类型选择分析方法
+      let infoPromise;
+
+      switch (extension) {
+        case 'apk':
+          infoPromise = getApkInfo(apkPath);
+          break;
+        case 'apks':
+          infoPromise = getApksInfo(apkPath);
+          break;
+        case 'apkm':
+          infoPromise = getApkmInfo(apkPath);
+          break;
+        case 'xapk':
+          infoPromise = getXapkInfo(apkPath);
+          break;
+        default:
+          return reject(new Error(`不支持的文件格式: ${extension}`));
+      }
+
+      // 获取分析结果
+      const info = await infoPromise;
+      resolve(info);
+    } catch (error) {
+      console.error('获取应用信息出错:', error);
+      reject(error);
+    }
+  });
+}
+
 module.exports = {
-  getApkInfo,
-  analyzeAndDisplayApkInfo
-}; 
+  analyze,
+  getInfo
+};

@@ -54,12 +54,11 @@ window.services = {
   stopDeviceMonitor: device.stopDeviceMonitor,
 
   // APK 分析相关函数
-  getApkInfo: analyze.getApkInfo,
-  analyzeAndDisplayApkInfo: analyze.analyzeAndDisplayApkInfo,
+  analyze: analyze.analyze,
+  getInfo: analyze.getInfo,
 
   // APK 安装相关函数
-  installApk: install.installApk,
-  handleInstallApk: install.handleInstallApk,
+  install: install.install,
   initDropZone: install.initDropZone,
   uninstallPackage: install.uninstallPackage,
   clearAppData: install.clearAppData,

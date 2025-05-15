@@ -1,16 +1,13 @@
 // 全局 services 变量
 let services;
 
-document.addEventListener('DOMContentLoaded', () => {
-  // 获取 services 对象
-  services = window.services;
-  // 初始化
-  init();
-  // 绑定所有事件监听器
-  bindEvents();
-});
+// 页面加载后初始化功能
+document.addEventListener('DOMContentLoaded', init);
 
 function init() {
+  // 获取 services 对象
+  services = window.services;
+
   // 初始化深色模式
   services.initDarkMode();
   // 初始化标签页
@@ -26,29 +23,32 @@ function init() {
   initPaths();
   initDropZones();
   initInstallOptions();
+
+  // 绑定所有事件监听器
+  bindEvents();
 }
 
 // 初始化安装选项点击区域
 function initInstallOptions() {
   // 获取所有安装选项容器
   const optionContainers = document.querySelectorAll('#install-apk .form-check-inline');
-  
+
   // 为每个容器添加点击事件
   optionContainers.forEach(container => {
-    container.addEventListener('click', function(e) {
+    container.addEventListener('click', function (e) {
       // 获取容器内的复选框
       const checkbox = this.querySelector('input[type="checkbox"]');
-      
+
       // 如果点击的是复选框本身，不需要额外处理（交给原生处理）
       if (e.target === checkbox) {
         return;
       }
-      
+
       // 切换复选框的选中状态
       checkbox.checked = !checkbox.checked;
-      
+
       // 触发原生的change事件（如果需要）
-      const event = new Event('change', { bubbles: true });
+      const event = new Event('change', {bubbles: true});
       checkbox.dispatchEvent(event);
     });
   });
@@ -79,7 +79,7 @@ function initDropZones() {
       reinstallBtn.style.display = '';
     }
     // 安装 APK
-    services.handleInstallApk(apkPath);
+    services.install(apkPath);
   }, services);
 
   // 分析 APK 拖放区
@@ -95,7 +95,7 @@ function initDropZones() {
       reanalyzeBtn.style.display = '';
     }
     // 分析 APK
-    services.analyzeAndDisplayApkInfo(apkPath);
+    services.analyze(apkPath);
   }, services);
 }
 
@@ -121,7 +121,7 @@ function bindEvents() {
         reinstallBtn.style.display = '';
       }
       // 安装 APK
-      services.handleInstallApk(apkPath);
+      services.install(apkPath);
     }
   });
 
@@ -129,14 +129,14 @@ function bindEvents() {
   document.getElementById('reinstall-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.handleInstallApk(apkPath);
+    services.install(apkPath);
   });
 
   // 处理分析 APK 文件选择
   document.getElementById('select-analyze-apk').addEventListener('click', function () {
     const result = utools.showOpenDialog({
       title: '选择 APK 文件',
-      filters: [{name: 'APK 文件', extensions: ['apk']}],
+      filters: [{name: 'APK 文件', extensions: ['apk', 'apks', 'apkm', 'xapk']}],
       properties: ['openFile']
     });
 
@@ -153,7 +153,7 @@ function bindEvents() {
         reanalyzeBtn.style.display = '';
       }
       // 分析 APK
-      services.analyzeAndDisplayApkInfo(apkPath);
+      services.analyze(apkPath);
     }
   });
 
@@ -161,7 +161,7 @@ function bindEvents() {
   document.getElementById('reanalyze-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.analyzeAndDisplayApkInfo(apkPath);
+    services.analyze(apkPath);
   });
 
   // 保存设置
@@ -207,7 +207,7 @@ function bindEvents() {
       document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
 
       // 安装 APK
-      services.handleInstallApk(apkPath);
+      services.install(apkPath);
     } else if (code === 'analyze_apk' && type === 'files') {
       // 切换到分析 APK 标签页
       services.switchToTab('analyze-apk');
@@ -219,8 +219,16 @@ function bindEvents() {
       const filename = apkPath.split(/[\\/]/).pop();
       document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
 
-      // 直接使用 services 分析 APK
-      services.analyzeAndDisplayApkInfo(apkPath);
+      // 使"重新分析"按钮可用并显示，并记录当前文件
+      const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
+      if (reanalyzeBtn) {
+        reanalyzeBtn.disabled = false;
+        reanalyzeBtn.dataset.apkPath = apkPath;
+        reanalyzeBtn.style.display = '';
+      }
+
+      // 分析 APK
+      services.analyze(apkPath);
     }
   });
 }

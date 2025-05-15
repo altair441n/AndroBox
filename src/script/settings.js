@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const {execSync } = require('child_process');
-const { showLoading, getPlatform } = require('./utils');
+const {execSync} = require('child_process');
+const {showLoading, getPlatform} = require('./utils');
 
 // 配置文件路径
 const CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
@@ -11,7 +11,7 @@ const CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
 function ensureConfigDir() {
   const configDir = path.dirname(CONFIG_FILE);
   if (!fs.existsSync(configDir)) {
-    fs.mkdirSync(configDir, { recursive: true });
+    fs.mkdirSync(configDir, {recursive: true});
   }
 }
 
@@ -65,10 +65,10 @@ function checkAdbInPath() {
   try {
     const adbCommand = getAdbCommand();
     // 使用 Node.js 的 child_process 执行命令
-    const result = execSync(`${adbCommand} version`, { encoding: 'utf8' });
-    return { installed: true, version: result.trim() };
+    const result = execSync(`${adbCommand} version`, {encoding: 'utf8'});
+    return {installed: true, version: result.trim()};
   } catch (error) {
-    return { installed: false, error: error.message };
+    return {installed: false, error: error.message};
   }
 }
 
@@ -77,10 +77,10 @@ function checkAaptInPath() {
   try {
     const aaptCommand = getAaptCommand();
     // 使用 Node.js 的 child_process 执行命令
-    const result = execSync(`${aaptCommand} version`, { encoding: 'utf8' });
-    return { installed: true, version: result.trim() };
+    const result = execSync(`${aaptCommand} version`, {encoding: 'utf8'});
+    return {installed: true, version: result.trim()};
   } catch (error) {
-    return { installed: false, error: error.message };
+    return {installed: false, error: error.message};
   }
 }
 

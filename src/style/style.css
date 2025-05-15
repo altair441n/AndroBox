@@ -715,7 +715,7 @@ img {
   margin-right: 0;
   cursor: pointer;
   transition: all 0.2s ease;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
   user-select: none;
   -webkit-user-select: none;
   -moz-user-select: none;
@@ -748,7 +748,7 @@ img {
   pointer-events: none;
 }
 
-.form-check-label:before, 
+.form-check-label:before,
 .form-check-label:after {
   pointer-events: none;
 }
@@ -798,7 +798,7 @@ img {
   background-color: #e9ecef;
   border-color: #ced4da;
   transform: translateY(-1px);
-  box-shadow: 0 2px 5px rgba(0,0,0,0.08);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
 }
 
 .dark-mode .form-check-inline:hover {

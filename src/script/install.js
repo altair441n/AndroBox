@@ -6,20 +6,20 @@ const AdmZip = require('adm-zip');
 const {getAdbCommand} = require('./settings.js');
 const {showLoading, removeLoading, showError, showToast, getTempDir} = require('./utils.js');
 const {getSelectedDeviceId} = require('./device.js');
-const {getApkInfo} = require('./analyze');
+const {getInfo} = require('./analyze');
 
 // 安装 APK
 function installApk(deviceId, apkPath, options = ['-r']) {
   return new Promise(async (resolve, reject) => {
     const adbCommand = getAdbCommand();
-    
+
     // 处理安装选项
     options = await handleInstallOption(deviceId, apkPath, options);
-    
+
     const optionsStr = options.join(' ');
     const command = `${adbCommand} -s ${deviceId} install ${optionsStr} "${apkPath}"`;
     console.log('执行安装命令:', command);
-    
+
     exec(command, (error, stdout, stderr) => {
       if (error) {
         reject(error.message);
@@ -41,7 +41,7 @@ async function handleInstallOption(deviceId, apkPath, options = []) {
   if (reinstallIndex !== -1) {
     // 解析包名
     try {
-      const info = await getApkInfo(apkPath);
+      const info = await getInfo(apkPath);
       const packageName = info.packageName;
       if (packageName && packageName !== '无法解析') {
         // 先卸载
@@ -69,7 +69,7 @@ function installApks(deviceId, apkPath, options = ['-r']) {
     try {
       // 处理安装选项
       options = await handleInstallOption(deviceId, apkPath, options);
-      
+
       // 创建临时目录
       const baseDir = getTempDir();
       const tempDir = path.join(baseDir, `androbox_apks_${Date.now()}`);
@@ -147,7 +147,7 @@ function installApkm(deviceId, apkPath, options = ['-r']) {
     try {
       // 处理安装选项
       options = await handleInstallOption(deviceId, apkPath, options);
-      
+
       // 创建临时目录
       const baseDir = getTempDir();
       const tempDir = path.join(baseDir, `androbox_apkm_${Date.now()}`);
@@ -225,7 +225,7 @@ function installXapk(deviceId, apkPath, options = ['-r']) {
     try {
       // 处理安装选项
       options = await handleInstallOption(deviceId, apkPath, options);
-      
+
       // 创建临时目录
       const baseDir = getTempDir();
       const tempDir = path.join(baseDir, `androbox_xapk_${Date.now()}`);
@@ -280,7 +280,7 @@ function installXapk(deviceId, apkPath, options = ['-r']) {
               const mkdirCmd = `${adbCommand} -s ${deviceId} shell mkdir -p /sdcard/Android/obb/${packageDir}`;
               console.log('创建OBB目录:', mkdirCmd);
               exec(mkdirCmd);
-              
+
               // 复制文件
               const pushCmd = `${adbCommand} -s ${deviceId} push "${obbFilePath}" /sdcard/Android/obb/${packageDir}/`;
               console.log('复制OBB文件:', pushCmd);
@@ -345,12 +345,12 @@ function getSelectedInstallOptions() {
   optionCheckboxes.forEach(checkbox => {
     options.push(checkbox.value);
   });
-  
+
   return options;
 }
 
 // 处理安装 APK 的 UI 逻辑
-function handleInstallApk(filePath) {
+function install(filePath) {
   // 清除之前的错误信息
   const apkCard = document.querySelector('#install-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
@@ -358,6 +358,12 @@ function handleInstallApk(filePath) {
 
   // 隐藏命令行输出
   document.getElementById('install-output').style.display = 'none';
+  
+  // 禁用选择文件和重新安装按钮
+  const selectBtn = document.getElementById('select-install-apk');
+  const reinstallBtn = document.getElementById('reinstall-apk-btn');
+  if (selectBtn) selectBtn.disabled = true;
+  if (reinstallBtn) reinstallBtn.disabled = true;
 
   // 显示加载中
   showLoading(apkCard, '正在安装 APK...');
@@ -387,6 +393,9 @@ function handleInstallApk(filePath) {
       break;
     default:
       removeLoading();
+      // 启用选择文件和重新安装按钮
+      if (selectBtn) selectBtn.disabled = false;
+      if (reinstallBtn) reinstallBtn.disabled = false;
       showError(apkCard, `不支持的文件格式: ${extension}`, 0);
       return Promise.reject(new Error(`不支持的文件格式: ${extension}`));
   }
@@ -396,6 +405,13 @@ function handleInstallApk(filePath) {
     .then(result => {
       // 移除加载提示
       removeLoading();
+      
+      // 启用选择文件和重新安装按钮
+      if (selectBtn) selectBtn.disabled = false;
+      if (reinstallBtn) {
+        reinstallBtn.disabled = false;
+        reinstallBtn.dataset.apkPath = filePath;
+      }
 
       // 根据结果显示提示或错误
       if (result.includes('Success') || result.includes('成功')) {
@@ -414,6 +430,10 @@ function handleInstallApk(filePath) {
     .catch(error => {
       // 移除加载提示
       removeLoading();
+      
+      // 启用选择文件和重新安装按钮
+      if (selectBtn) selectBtn.disabled = false;
+      if (reinstallBtn) reinstallBtn.disabled = false;
 
       // 显示错误信息（不会自动移除）
       const errorMsg = error.toString();
@@ -616,18 +636,11 @@ function initDropZone(dropZoneId, callback) {
       const filePath = file.path;
       const fileExt = path.extname(filePath).toLowerCase();
 
-      if (fileExt === '.apk') {
-        // 处理 APK 文件
-        callback(filePath, 'apk');
-      } else if (fileExt === '.apks') {
-        // 处理 APKS 文件
-        callback(filePath, 'apks');
-      } else if (fileExt === '.apkm') {
-        // 处理 APKM 文件
-        callback(filePath, 'apkm');
-      } else if (fileExt === '.xapk') {
-        // 处理 XAPK 文件
-        callback(filePath, 'xapk');
+      // 检查是否为支持的文件类型
+      if (['.apk', '.apks', '.apkm', '.xapk'].includes(fileExt)) {
+        // 传递文件路径和类型（不带点的扩展名）
+        const extType = fileExt.substring(1); // 移除开头的点
+        callback(filePath, extType);
       } else {
         showToast('仅支持 .apk, .apks, .apkm 和 .xapk 文件类型');
       }
@@ -636,8 +649,7 @@ function initDropZone(dropZoneId, callback) {
 }
 
 module.exports = {
-  installApk,
-  handleInstallApk,
+  install,
   initDropZone,
   uninstallPackage,
   clearAppData,

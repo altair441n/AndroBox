@@ -1,7 +1,6 @@
 const {exec, execSync} = require('child_process');
 const {getAdbCommand} = require('./settings.js');
 const {showLoading, removeLoading, showError, formatHash} = require('./utils');
-const {getApkInfo} = require('./analyze');
 
 // 获取设备属性
 function getDeviceProperty(deviceId, property) {

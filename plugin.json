@@ -33,7 +33,7 @@
           "type": "files",
           "label": "分析 APK",
           "fileType": "file",
-          "match": "/\\.apk$/i",
+          "match": "/\\.(apk|apks|apkm|xapk)$/i",
           "minLength": 1,
           "maxLength": 1
         }
