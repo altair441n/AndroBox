@@ -68,4 +68,5 @@ window.services = {
   stopAppOnDevice: install.stopAppOnDevice,
   debugApp: install.debugApp,
   getDevicePackages: install.getDevicePackages,
+  getSelectedInstallOptions: install.getSelectedInstallOptions,
 };

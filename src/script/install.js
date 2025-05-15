@@ -6,12 +6,21 @@ const AdmZip = require('adm-zip');
 const {getAdbCommand} = require('./settings.js');
 const {showLoading, removeLoading, showError, showToast, getTempDir} = require('./utils.js');
 const {getSelectedDeviceId} = require('./device.js');
+const {getApkInfo} = require('./analyze');
 
 // 安装 APK
-function installApk(deviceId, apkPath) {
-  return new Promise((resolve, reject) => {
+function installApk(deviceId, apkPath, options = ['-r']) {
+  return new Promise(async (resolve, reject) => {
     const adbCommand = getAdbCommand();
-    exec(`${adbCommand} -s ${deviceId} install -r "${apkPath}"`, (error, stdout, stderr) => {
+    
+    // 处理安装选项
+    options = await handleInstallOption(deviceId, apkPath, options);
+    
+    const optionsStr = options.join(' ');
+    const command = `${adbCommand} -s ${deviceId} install ${optionsStr} "${apkPath}"`;
+    console.log('执行安装命令:', command);
+    
+    exec(command, (error, stdout, stderr) => {
       if (error) {
         reject(error.message);
         return;
@@ -25,10 +34,42 @@ function installApk(deviceId, apkPath) {
   });
 }
 
-// 安装 APKS
-function installApks(deviceId, apkPath) {
-  return new Promise((resolve, reject) => {
+// 处理安装选项，返回处理后的选项数组
+async function handleInstallOption(deviceId, apkPath, options = []) {
+  // 检查是否包含 'reinstall'（卸载重装），如果有则先卸载再装
+  const reinstallIndex = options.indexOf('reinstall');
+  if (reinstallIndex !== -1) {
+    // 解析包名
     try {
+      const info = await getApkInfo(apkPath);
+      const packageName = info.packageName;
+      if (packageName && packageName !== '无法解析') {
+        // 先卸载
+        await new Promise((res) => {
+          const adbCommand = getAdbCommand();
+          exec(`${adbCommand} -s ${deviceId} uninstall ${packageName}`, (error, stdout, stderr) => {
+            // 忽略卸载失败（比如未安装）
+            res();
+          });
+        });
+      }
+    } catch (e) {
+      // 解析包名失败，继续尝试安装
+      console.error('解析包名失败，无法自动卸载重装', e);
+    }
+    // 移除'reinstall'参数，避免传递给adb
+    options = options.filter(opt => opt !== 'reinstall');
+  }
+  return options;
+}
+
+// 安装 APKS
+function installApks(deviceId, apkPath, options = ['-r']) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      // 处理安装选项
+      options = await handleInstallOption(deviceId, apkPath, options);
+      
       // 创建临时目录
       const baseDir = getTempDir();
       const tempDir = path.join(baseDir, `androbox_apks_${Date.now()}`);
@@ -72,7 +113,9 @@ function installApks(deviceId, apkPath) {
       // 使用 adb install-multiple 命令安装多个 APK
       const adbCommand = getAdbCommand();
       const apkPathsStr = apkFiles.map(file => `"${file}"`).join(' ');
-      const command = `${adbCommand} -s ${deviceId} install-multiple -r ${apkPathsStr}`;
+      const optionsStr = options.join(' ');
+      const command = `${adbCommand} -s ${deviceId} install-multiple ${optionsStr} ${apkPathsStr}`;
+      console.log('执行安装命令:', command);
 
       exec(command, (error, stdout, stderr) => {
         // 安装完成后删除临时目录
@@ -99,9 +142,12 @@ function installApks(deviceId, apkPath) {
 }
 
 // 安装 APKM
-function installApkm(deviceId, apkPath) {
-  return new Promise((resolve, reject) => {
+function installApkm(deviceId, apkPath, options = ['-r']) {
+  return new Promise(async (resolve, reject) => {
     try {
+      // 处理安装选项
+      options = await handleInstallOption(deviceId, apkPath, options);
+      
       // 创建临时目录
       const baseDir = getTempDir();
       const tempDir = path.join(baseDir, `androbox_apkm_${Date.now()}`);
@@ -145,7 +191,9 @@ function installApkm(deviceId, apkPath) {
       // 使用 adb install-multiple 命令安装多个 APK
       const adbCommand = getAdbCommand();
       const apkPathsStr = apkFiles.map(file => `"${file}"`).join(' ');
-      const command = `${adbCommand} -s ${deviceId} install-multiple -r ${apkPathsStr}`;
+      const optionsStr = options.join(' ');
+      const command = `${adbCommand} -s ${deviceId} install-multiple ${optionsStr} ${apkPathsStr}`;
+      console.log('执行安装命令:', command);
 
       exec(command, (error, stdout, stderr) => {
         // 安装完成后删除临时目录
@@ -172,9 +220,12 @@ function installApkm(deviceId, apkPath) {
 }
 
 // 安装 XAPK
-function installXapk(deviceId, apkPath) {
-  return new Promise((resolve, reject) => {
+function installXapk(deviceId, apkPath, options = ['-r']) {
+  return new Promise(async (resolve, reject) => {
     try {
+      // 处理安装选项
+      options = await handleInstallOption(deviceId, apkPath, options);
+      
       // 创建临时目录
       const baseDir = getTempDir();
       const tempDir = path.join(baseDir, `androbox_xapk_${Date.now()}`);
@@ -226,9 +277,14 @@ function installXapk(deviceId, apkPath) {
               const obbFilePath = path.join(packagePath, obbFile);
               const adbCommand = getAdbCommand();
               // 确保目标目录存在
-              exec(`${adbCommand} -s ${deviceId} shell mkdir -p /sdcard/Android/obb/${packageDir}`);
+              const mkdirCmd = `${adbCommand} -s ${deviceId} shell mkdir -p /sdcard/Android/obb/${packageDir}`;
+              console.log('创建OBB目录:', mkdirCmd);
+              exec(mkdirCmd);
+              
               // 复制文件
-              exec(`${adbCommand} -s ${deviceId} push "${obbFilePath}" /sdcard/Android/obb/${packageDir}/`);
+              const pushCmd = `${adbCommand} -s ${deviceId} push "${obbFilePath}" /sdcard/Android/obb/${packageDir}/`;
+              console.log('复制OBB文件:', pushCmd);
+              exec(pushCmd);
             }
           }
         }
@@ -254,7 +310,9 @@ function installXapk(deviceId, apkPath) {
       // 使用 adb install-multiple 命令安装多个 APK
       const adbCommand = getAdbCommand();
       const apkPathsStr = apkFiles.map(file => `"${file}"`).join(' ');
-      const command = `${adbCommand} -s ${deviceId} install-multiple -r ${apkPathsStr}`;
+      const optionsStr = options.join(' ');
+      const command = `${adbCommand} -s ${deviceId} install-multiple ${optionsStr} ${apkPathsStr}`;
+      console.log('执行安装命令:', command);
 
       exec(command, (error, stdout, stderr) => {
         // 安装完成后删除临时目录
@@ -280,6 +338,17 @@ function installXapk(deviceId, apkPath) {
   });
 }
 
+// 获取当前选择的安装选项
+function getSelectedInstallOptions() {
+  const options = ['-r']; // 始终添加 -r 参数（替换现有应用）
+  const optionCheckboxes = document.querySelectorAll('#install-apk .install-options input[type="checkbox"]:checked');
+  optionCheckboxes.forEach(checkbox => {
+    options.push(checkbox.value);
+  });
+  
+  return options;
+}
+
 // 处理安装 APK 的 UI 逻辑
 function handleInstallApk(filePath) {
   // 清除之前的错误信息
@@ -298,20 +367,23 @@ function handleInstallApk(filePath) {
   const filename = filePath.split(/[\\/]/).pop();
   const extension = filename.toLowerCase().split('.').pop();
 
+  // 获取安装选项
+  const installOptions = getSelectedInstallOptions();
+
   // 根据文件类型选择安装方法
   let installPromise;
   switch (extension) {
     case 'apk':
-      installPromise = installApk(deviceId, filePath);
+      installPromise = installApk(deviceId, filePath, installOptions);
       break;
     case 'apks':
-      installPromise = installApks(deviceId, filePath);
+      installPromise = installApks(deviceId, filePath, installOptions);
       break;
     case 'apkm':
-      installPromise = installApkm(deviceId, filePath);
+      installPromise = installApkm(deviceId, filePath, installOptions);
       break;
     case 'xapk':
-      installPromise = installXapk(deviceId, filePath);
+      installPromise = installXapk(deviceId, filePath, installOptions);
       break;
     default:
       removeLoading();
@@ -565,9 +637,6 @@ function initDropZone(dropZoneId, callback) {
 
 module.exports = {
   installApk,
-  installApks,
-  installApkm,
-  installXapk,
   handleInstallApk,
   initDropZone,
   uninstallPackage,
@@ -576,5 +645,6 @@ module.exports = {
   openAppOnDevice,
   stopAppOnDevice,
   debugApp,
-  getDevicePackages
-}; 
+  getDevicePackages,
+  getSelectedInstallOptions
+};

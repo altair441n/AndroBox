@@ -696,3 +696,121 @@ img {
   -o-user-drag: none;
   user-drag: none;
 }
+
+/* 安装选项样式 */
+.install-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.form-check-inline {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  background-color: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: 20px;
+  margin-right: 0;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+}
+
+.dark-mode .form-check-inline {
+  background-color: #333;
+  border-color: #444;
+}
+
+.form-check-input {
+  position: absolute;
+  opacity: 0;
+  cursor: pointer;
+  height: 0;
+  width: 0;
+  pointer-events: none;
+}
+
+.form-check-label {
+  cursor: pointer;
+  font-size: 0.9rem;
+  margin-bottom: 0;
+  white-space: nowrap;
+  position: relative;
+  padding-left: 24px;
+  display: inline-flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.form-check-label:before, 
+.form-check-label:after {
+  pointer-events: none;
+}
+
+.form-check-label:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #dee2e6;
+  background-color: #fff;
+  transition: all 0.2s ease;
+}
+
+.dark-mode .form-check-label:before {
+  border-color: #555;
+  background-color: #444;
+}
+
+.form-check-input:checked + .form-check-label:before {
+  border-color: var(--bs-primary);
+  background-color: var(--bs-primary);
+}
+
+.dark-mode .form-check-input:checked + .form-check-label:before {
+  border-color: #007bff;
+  background-color: #007bff;
+}
+
+.form-check-input:checked + .form-check-label:after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #fff;
+}
+
+.form-check-inline:hover {
+  background-color: #e9ecef;
+  border-color: #ced4da;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 5px rgba(0,0,0,0.08);
+}
+
+.dark-mode .form-check-inline:hover {
+  background-color: #444;
+  border-color: #555;
+}
+
+.form-check-input:checked + .form-check-label {
+  font-weight: 500;
+  color: var(--bs-primary);
+}
+
+.dark-mode .form-check-input:checked + .form-check-label {
+  color: #66b0ff;
+}

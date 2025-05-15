@@ -25,6 +25,33 @@ function init() {
 
   initPaths();
   initDropZones();
+  initInstallOptions();
+}
+
+// 初始化安装选项点击区域
+function initInstallOptions() {
+  // 获取所有安装选项容器
+  const optionContainers = document.querySelectorAll('#install-apk .form-check-inline');
+  
+  // 为每个容器添加点击事件
+  optionContainers.forEach(container => {
+    container.addEventListener('click', function(e) {
+      // 获取容器内的复选框
+      const checkbox = this.querySelector('input[type="checkbox"]');
+      
+      // 如果点击的是复选框本身，不需要额外处理（交给原生处理）
+      if (e.target === checkbox) {
+        return;
+      }
+      
+      // 切换复选框的选中状态
+      checkbox.checked = !checkbox.checked;
+      
+      // 触发原生的change事件（如果需要）
+      const event = new Event('change', { bubbles: true });
+      checkbox.dispatchEvent(event);
+    });
+  });
 }
 
 function initPaths() {
@@ -44,6 +71,13 @@ function initDropZones() {
     // 显示选择的文件
     const filename = apkPath.split(/[\\/]/).pop();
     document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
+    // 使"重新安装"按钮可用并显示，并记录当前文件
+    const reinstallBtn = document.getElementById('reinstall-apk-btn');
+    if (reinstallBtn) {
+      reinstallBtn.disabled = false;
+      reinstallBtn.dataset.apkPath = apkPath;
+      reinstallBtn.style.display = '';
+    }
     // 安装 APK
     services.handleInstallApk(apkPath);
   }, services);
@@ -53,12 +87,18 @@ function initDropZones() {
     // 显示选择的文件
     const filename = apkPath.split(/[\\/]/).pop();
     document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
+    // 使"重新分析"按钮可用并显示，并记录当前文件
+    const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
+    if (reanalyzeBtn) {
+      reanalyzeBtn.disabled = false;
+      reanalyzeBtn.dataset.apkPath = apkPath;
+      reanalyzeBtn.style.display = '';
+    }
     // 分析 APK
     services.analyzeAndDisplayApkInfo(apkPath);
   }, services);
 }
 
-// 绑定所有事件监听器
 function bindEvents() {
   // 处理安装 APK 文件选择
   document.getElementById('select-install-apk').addEventListener('click', function () {
@@ -73,9 +113,23 @@ function bindEvents() {
       // 显示选择的文件
       const filename = apkPath.split(/[\\/]/).pop();
       document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
+      // 使"重新安装"按钮可用并显示，并记录当前文件
+      const reinstallBtn = document.getElementById('reinstall-apk-btn');
+      if (reinstallBtn) {
+        reinstallBtn.disabled = false;
+        reinstallBtn.dataset.apkPath = apkPath;
+        reinstallBtn.style.display = '';
+      }
       // 安装 APK
       services.handleInstallApk(apkPath);
     }
+  });
+
+  // 重新安装 APK 按钮逻辑
+  document.getElementById('reinstall-apk-btn').addEventListener('click', function () {
+    const apkPath = this.dataset.apkPath;
+    if (!apkPath) return;
+    services.handleInstallApk(apkPath);
   });
 
   // 处理分析 APK 文件选择
@@ -91,9 +145,23 @@ function bindEvents() {
       // 显示选择的文件
       const filename = apkPath.split(/[\\/]/).pop();
       document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
-      // 直接使用 services 分析 APK
+      // 使"重新分析"按钮可用并显示，并记录当前文件
+      const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
+      if (reanalyzeBtn) {
+        reanalyzeBtn.disabled = false;
+        reanalyzeBtn.dataset.apkPath = apkPath;
+        reanalyzeBtn.style.display = '';
+      }
+      // 分析 APK
       services.analyzeAndDisplayApkInfo(apkPath);
     }
+  });
+
+  // 重新分析 APK 按钮逻辑
+  document.getElementById('reanalyze-apk-btn').addEventListener('click', function () {
+    const apkPath = this.dataset.apkPath;
+    if (!apkPath) return;
+    services.analyzeAndDisplayApkInfo(apkPath);
   });
 
   // 保存设置

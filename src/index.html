@@ -25,8 +25,31 @@
         <div class="form-group">
           <div class="drop-zone" id="install-drop-zone">
             <span class="drop-zone-prompt">将 APK 文件拖放到此处或</span>
-            <button id="select-install-apk" class="btn btn-primary">选择 APK 文件</button>
+            <button id="select-install-apk" class="btn btn-primary" style="min-width:120px;width:auto;display:inline-block;">选择文件</button>
+            <button id="reinstall-apk-btn" class="btn btn-success" disabled style="margin-left:8px; display:none; min-width:120px;width:auto;">重新安装</button>
             <div id="selected-install-file" class="mt-2 selected-file"></div>
+          </div>
+        </div>
+
+        <div class="form-group mt-3">
+          <label>安装选项：</label>
+          <div class="install-options">
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" id="option-force" value="reinstall">
+              <label class="form-check-label" for="option-force">卸载重装</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" id="option-downgrade" value="-d">
+              <label class="form-check-label" for="option-downgrade">允许降级</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" id="option-test" value="-t">
+              <label class="form-check-label" for="option-test">允许测试包</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" id="option-grant" value="-g">
+              <label class="form-check-label" for="option-grant">自动授予权限</label>
+            </div>
           </div>
         </div>
 
@@ -42,7 +65,8 @@
         <div class="form-group">
           <div class="drop-zone" id="analyze-drop-zone">
             <span class="drop-zone-prompt">将 APK 文件拖放到此处或</span>
-            <button id="select-analyze-apk" class="btn btn-primary">选择 APK 文件</button>
+            <button id="select-analyze-apk" class="btn btn-primary" style="min-width:120px;width:auto;display:inline-block;">选择文件</button>
+            <button id="reanalyze-apk-btn" class="btn btn-success" disabled style="margin-left:8px; display:none; min-width:120px;width:auto;">重新分析</button>
             <div id="selected-analyze-file" class="mt-2 selected-file"></div>
           </div>
         </div>
