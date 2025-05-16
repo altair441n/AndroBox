@@ -60,12 +60,11 @@ window.services = {
   // APK 安装相关函数
   install: install.install,
   initDropZone: install.initDropZone,
-  uninstallPackage: install.uninstallPackage,
+  uninstallApp: install.uninstallApp,
   clearAppData: install.clearAppData,
   getAppMemoryInfo: install.getAppMemoryInfo,
   openAppOnDevice: install.openAppOnDevice,
   stopAppOnDevice: install.stopAppOnDevice,
   debugApp: install.debugApp,
-  getDevicePackages: install.getDevicePackages,
-  getSelectedInstallOptions: install.getSelectedInstallOptions,
+  getDevicePackages: install.getDevicePackages
 };

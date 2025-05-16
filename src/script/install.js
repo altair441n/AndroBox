@@ -29,37 +29,58 @@ function installApk(deviceId, apkPath, options = ['-r']) {
         reject(stderr);
         return;
       }
-      resolve(stdout);
+      
+      // 使用辅助函数来处理安装后启动
+      launchAppAfterInstall(deviceId, options, stdout, resolve);
     });
   });
 }
 
 // 处理安装选项，返回处理后的选项数组
 async function handleInstallOption(deviceId, apkPath, options = []) {
-  // 检查是否包含 'reinstall'（卸载重装），如果有则先卸载再装
-  const reinstallIndex = options.indexOf('reinstall');
-  if (reinstallIndex !== -1) {
-    // 解析包名
+  const reinstall = options.indexOf('reinstall') !== -1
+  const launch = options.indexOf('launch') !== -1;
+  // 如果需要包名，则获取一次
+  let packageName = null;
+  if (reinstall || launch) {
     try {
       const info = await getInfo(apkPath);
-      const packageName = info.packageName;
-      if (packageName && packageName !== '无法解析') {
-        // 先卸载
-        await new Promise((res) => {
-          const adbCommand = getAdbCommand();
-          exec(`${adbCommand} -s ${deviceId} uninstall ${packageName}`, (error, stdout, stderr) => {
-            // 忽略卸载失败（比如未安装）
-            res();
-          });
-        });
+      packageName = info.packageName;
+      if (!packageName || packageName === '无法解析') {
+        console.error('无法获取有效的包名');
+        packageName = null;
       }
     } catch (e) {
-      // 解析包名失败，继续尝试安装
-      console.error('解析包名失败，无法自动卸载重装', e);
+      console.error('解析包名失败', e);
+      packageName = null;
     }
+  }
+
+  // 处理卸载重装选项
+  if (reinstall && packageName) {
+    // 先卸载
+    await new Promise((res) => {
+      const adbCommand = getAdbCommand();
+      exec(`${adbCommand} -s ${deviceId} uninstall ${packageName}`, (error, stdout, stderr) => {
+        // 忽略卸载失败（比如未安装）
+        res();
+      });
+    });
     // 移除'reinstall'参数，避免传递给adb
     options = options.filter(opt => opt !== 'reinstall');
   }
+
+  // 处理安装后启动选项
+  if (launch) {
+    // 移除'launch'参数，避免传递给adb（这不是adb install的有效参数）
+    options = options.filter(opt => opt !== 'launch');
+    
+    // 如果安装成功，获取包名，存储包名，供后续使用
+    if (packageName) {
+      options.launchPackageName = packageName;
+    }
+  }
+
   return options;
 }
 
@@ -133,7 +154,8 @@ function installApks(deviceId, apkPath, options = ['-r']) {
           reject(stderr);
           return;
         }
-        resolve(stdout);
+        
+        launchAppAfterInstall(deviceId, options, stdout, resolve);
       });
     } catch (error) {
       reject(error.message || error);
@@ -211,7 +233,8 @@ function installApkm(deviceId, apkPath, options = ['-r']) {
           reject(stderr);
           return;
         }
-        resolve(stdout);
+        
+        launchAppAfterInstall(deviceId, options, stdout, resolve);
       });
     } catch (error) {
       reject(error.message || error);
@@ -330,7 +353,8 @@ function installXapk(deviceId, apkPath, options = ['-r']) {
           reject(stderr);
           return;
         }
-        resolve(stdout);
+        
+        launchAppAfterInstall(deviceId, options, stdout, resolve);
       });
     } catch (error) {
       reject(error.message || error);
@@ -458,7 +482,7 @@ function install(filePath) {
 }
 
 // 卸载应用
-function uninstallPackage(deviceId, packageName) {
+function uninstallApp(deviceId, packageName) {
   return new Promise((resolve, reject) => {
     try {
       const adbCommand = getAdbCommand();
@@ -648,15 +672,32 @@ function initDropZone(dropZoneId, callback) {
   });
 }
 
+function launchAppAfterInstall(deviceId, options, stdout, resolve) {
+  // 如果设置了启动应用标记（launch选项），并且安装成功，则启动应用
+  if (options.launchPackageName && (stdout.includes('Success') || stdout.includes('成功'))) {
+    console.log(`安装成功，正在启动应用: ${options.launchPackageName}`);
+    return openAppOnDevice(deviceId, options.launchPackageName)
+      .then(() => {
+        resolve(stdout + '\n应用已自动启动');
+      })
+      .catch((launchError) => {
+        console.error('启动应用失败:', launchError);
+        resolve(stdout + '\n应用启动失败');
+      });
+  } else {
+    resolve(stdout);
+    return Promise.resolve();
+  }
+}
+
 module.exports = {
   install,
   initDropZone,
-  uninstallPackage,
+  uninstallApp,
   clearAppData,
   getAppMemoryInfo,
   openAppOnDevice,
   stopAppOnDevice,
   debugApp,
-  getDevicePackages,
-  getSelectedInstallOptions
+  getDevicePackages
 };

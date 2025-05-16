@@ -32,7 +32,7 @@ function loadConfig() {
 function saveConfig(config) {
   try {
     ensureConfigDir();
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
   } catch (error) {
     console.error('保存配置文件失败:', error);
   }
