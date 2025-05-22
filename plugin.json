@@ -7,9 +7,9 @@
   },
   "features": [
     {
-      "code": "androbox",
+      "code": "andro_box",
       "explain": "Android 工具箱",
-      "cmds": ["androbox", "Android 工具箱", "安卓工具箱"]
+      "cmds": ["AndroBox", "Android 工具箱", "安卓工具箱"]
     },
     {
       "code": "install_apk",
