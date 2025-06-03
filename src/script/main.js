@@ -206,6 +206,14 @@ function bindEvents() {
       const filename = apkPath.split(/[\\/]/).pop();
       document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
 
+      // 使"重新安装"按钮可用并显示，并记录当前文件
+      const reinstallBtn = document.getElementById('reinstall-apk-btn');
+      if (reinstallBtn) {
+        reinstallBtn.disabled = false;
+        reinstallBtn.dataset.apkPath = apkPath;
+        reinstallBtn.style.display = '';
+      }
+
       // 安装 APK
       services.install(apkPath);
     } else if (code === 'analyze_apk' && type === 'files') {
