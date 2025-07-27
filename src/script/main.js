@@ -12,6 +12,8 @@ function init() {
   services.initDarkMode();
   // 初始化标签页
   services.initTabs();
+  // 更新标签页图标
+  updateTabIcons();
   // 加载环境变量 PATH
   services.loadEnvPath();
   // 初始化检查和加载
@@ -23,9 +25,59 @@ function init() {
   initPaths();
   initDropZones();
   initInstallOptions();
+  initIconObservers();
 
   // 绑定所有事件监听器
   bindEvents();
+}
+
+// 初始化图标观察器（监听暗黑模式变化和标签页切换）
+function initIconObservers() {
+  // 监听暗黑模式变化
+  const body = document.body;
+  const observer = new MutationObserver(mutations => {
+    mutations.forEach(mutation => {
+      if (mutation.attributeName === 'class') {
+        updateTabIcons();
+      }
+    });
+  });
+  observer.observe(body, {attributes: true});
+
+  // 监听 Tab 切换事件
+  const tabContainer = document.querySelector('.tab-buttons');
+  if (tabContainer) {
+    tabContainer.addEventListener('click', (e) => {
+      const button = e.target.closest('.tab-button');
+      if (button) {
+        setTimeout(updateTabIcons, 0);
+      }
+    });
+  }
+}
+
+// 更新标签页图标
+function updateTabIcons() {
+  const isDarkMode = document.body.classList.contains('dark-mode');
+  const tabButtons = document.querySelectorAll('.tab-button');
+  tabButtons.forEach(button => {
+    const icon = button.querySelector('.tab-icon');
+    if (!icon) return;
+
+    const iconName = icon.dataset.iconName;
+    const isActive = button.classList.contains('active');
+
+    // 根据当前模式和激活状态选择图标
+    const iconStyle = isActive ? 'fill' : 'line';
+    const themeMode = isDarkMode ? 'dark' : 'light';
+    
+    // 特殊处理 settings-line-dark，它是 png 格式
+    if (iconName === 'settings' && iconStyle === 'line' && themeMode === 'dark') {
+      icon.src = `res/img/${iconName}-${iconStyle}-${themeMode}.png`;
+    } else {
+      icon.src = `res/img/${iconName}-${iconStyle}-${themeMode}.svg`;
+    }
+  });
 }
 
 // 初始化安装选项点击区域

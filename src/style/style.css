@@ -149,6 +149,12 @@ input, select {
   font-size: 16px
 }
 
+.dark-mode input, .dark-mode select {
+  background-color: #333;
+  color: #eee;
+  border-color: #555;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -199,6 +205,16 @@ th {
   margin-right: 5px;
   color: #333;
   outline: none !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease-in-out;
+}
+
+.tab-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
 }
 
 .dark-mode .tab-button {
