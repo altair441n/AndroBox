@@ -74,7 +74,9 @@ h1, h2, h3 {
 .alert {
   padding: 10px 15px;
   border-radius: 5px;
-  margin-bottom: 15px
+  margin-bottom: 15px;
+  display: flex;
+  align-items: center;
 }
 
 .alert-danger {
@@ -341,7 +343,8 @@ th {
   border-radius: 50%;
   border-top-color: #007bff;
   animation: spin 1s ease-in-out infinite;
-  margin-right: 10px
+  margin-right: 10px;
+  vertical-align: middle;
 }
 
 @keyframes spin {
@@ -698,6 +701,48 @@ select:-moz-focusring {
 /* 设备选中状态样式 */
 .device-item.selected {
   border: 1px solid #1dcc4a;
+}
+
+.device-info-box {
+  margin-bottom: 10px;
+}
+
+.device-info-box h4 {
+  margin-bottom: 10px;
+}
+
+.device-info-panel {
+  padding: 8px 15px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.device-info-success {
+  background-color: #d4edda;
+  color: #155724;
+  border: 1px solid #c3e6cb;
+}
+
+.device-info-warning {
+  background-color: #fff3cd;
+  color: #856404;
+  border: 1px solid #ffeeba;
+}
+
+.device-info-panel p {
+  margin-bottom: 0;
+  width: 100%;
+}
+
+#install-current-device p {
+  margin-bottom: 0;
+  width: 100%;
+}
+
+#install-current-device p:last-child {
+  margin-bottom: 0;
 }
 
 /* 全局图片防止选择和拖拽 */

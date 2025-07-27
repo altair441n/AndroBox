@@ -58,7 +58,7 @@ function removeLoading() {
 // 显示错误信息
 function showError(container, message, duration = 3000) {
   const errorDiv = document.createElement('div');
-  errorDiv.innerHTML = `<strong>错误:</strong> ${message}`;
+  errorDiv.innerHTML = `<strong>错误: </strong>${message}`;
   errorDiv.className = 'alert alert-danger';
   container.appendChild(errorDiv);
 

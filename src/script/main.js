@@ -27,6 +27,18 @@ function init() {
   initInstallOptions();
   initIconObservers();
 
+  // 初始检查设备连接状态
+  const devices = services.getConnectedDevices();
+  if (devices.length === 0) {
+    // 没有设备连接时，隐藏设备信息，显示警告
+    document.getElementById('install-current-device').style.display = 'none';
+    document.getElementById('install-no-device').style.display = 'block';
+  } else {
+    // 有设备连接时，显示设备信息，隐藏警告
+    document.getElementById('install-current-device').style.display = 'block';
+    document.getElementById('install-no-device').style.display = 'none';
+  }
+
   // 绑定所有事件监听器
   bindEvents();
 }

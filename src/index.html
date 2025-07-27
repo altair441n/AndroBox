@@ -34,6 +34,18 @@
       <div class="card">
         <p>选择 APK 文件后将自动安装到已连接的设备。</p>
 
+        <div id="install-device-info" class="device-info-box">
+          <div id="install-current-device" class="device-info-panel device-info-success">
+            <p>
+              设备 ID: <span id="install-device-id" style="font-weight: bold;">未选择设备</span>
+              <span style="margin-left: 15px;">设备名称: <span id="install-device-name" style="font-weight: bold;">未选择设备</span></span>
+            </p>
+          </div>
+          <div id="install-no-device" class="device-info-panel device-info-warning" style="display: none;">
+            没有找到已连接的设备。
+          </div>
+        </div>
+
         <div class="form-group">
           <div class="drop-zone" id="install-drop-zone">
             <span class="drop-zone-prompt">将 APK 文件拖放到此处或</span>

@@ -441,7 +441,7 @@ function install(filePath) {
       if (result.includes('Success') || result.includes('成功')) {
         // 显示成功提示
         const successDiv = document.createElement('div');
-        successDiv.innerHTML = `<strong>成功:</strong> APK 安装成功`;
+        successDiv.innerHTML = `<strong>成功: </strong>APK 安装成功`;
         successDiv.className = 'alert alert-success';
         apkCard.appendChild(successDiv);
       } else {

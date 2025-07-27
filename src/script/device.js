@@ -288,8 +288,13 @@ function refreshDeviceList() {
 
     if (devices.length === 0) {
       deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
+      document.getElementById('install-current-device').style.display = 'none';
+      document.getElementById('install-no-device').style.display = 'block';
       return;
     }
+
+    document.getElementById('install-current-device').style.display = 'block';
+    document.getElementById('install-no-device').style.display = 'none';
 
     // 检查之前选中的设备是否仍然存在
     const previousDeviceExists = previousSelectedDeviceId && devices.some(device => device.id === previousSelectedDeviceId);
@@ -302,7 +307,7 @@ function refreshDeviceList() {
         : index === 0;
 
       html += `
-          <div class="device-item ${isSelected ? 'selected' : ''}" data-device-id="${device.id}">
+          <div class="device-item ${isSelected ? 'selected' : ''}" data-device-id="${device.id}" data-device-name="${device.deviceName || device.model || '未知设备'}">
             <div class="device-info">
               <div class="device-info-item">
                 <span class="device-info-label">设备 ID</span>
@@ -372,12 +377,31 @@ function refreshDeviceList() {
           this.querySelector('img').src = "res/img/ic_selected.png";
           // 为当前设备项添加选中样式
           this.closest('.device-item').classList.add('selected');
+          
+          // 更新安装页面的设备信息
+          const deviceItem = this.closest('.device-item');
+          const deviceId = deviceItem.getAttribute('data-device-id');
+          const deviceName = deviceItem.getAttribute('data-device-name');
+          document.getElementById('install-device-id').textContent = deviceId;
+          document.getElementById('install-device-name').textContent = deviceName;
         }
       });
     });
   } catch (error) {
-    console.error('刷新设备列表出错:', error);
+    console.error('刷新设备列表出错: ', error);
     deviceList.innerHTML = '<div class="alert alert-danger">获取设备列表失败，请检查 ADB 连接。</div>';
+  }
+  
+  // 初始化安装页面的设备信息
+  const selectedDevice = document.querySelector('.device-item.selected');
+  if (selectedDevice) {
+    const deviceId = selectedDevice.getAttribute('data-device-id');
+    const deviceName = selectedDevice.getAttribute('data-device-name');
+    document.getElementById('install-device-id').textContent = deviceId;
+    document.getElementById('install-device-name').textContent = deviceName;
+  } else {
+    document.getElementById('install-device-id').textContent = '未选择设备';
+    document.getElementById('install-device-name').textContent = '未选择设备';
   }
 }
 
@@ -441,7 +465,7 @@ function startDeviceMonitor() {
       execSync(`${adbCommand} devices`, {encoding: 'utf8'});
       console.log('ADB 连接测试成功');
     } catch (error) {
-      console.error('ADB 连接测试失败:', error);
+      console.error('ADB 连接测试失败: ', error);
       throw new Error(`无法执行 ADB 命令: ${error.message}`);
     }
 
@@ -456,14 +480,14 @@ function startDeviceMonitor() {
         retryCount = 0;
       }
 
-      console.log('设备状态变化:', data);
+      console.log('设备状态变化: ', data);
       // 更新设备列表
       refreshDeviceList();
     });
 
     // 监听错误
     deviceMonitorProcess.stderr.on('data', (data) => {
-      console.error('设备监听错误:', data);
+      console.error('设备监听错误: ', data);
     });
 
     // 监听进程结束
@@ -479,7 +503,7 @@ function startDeviceMonitor() {
 
     return deviceMonitorProcess;
   } catch (error) {
-    console.error('启动设备监听失败:', error);
+    console.error('启动设备监听失败: ', error);
     deviceMonitorProcess = null;
     retryCount++;  // 增加重试计数
     console.log(`启动失败，正在重试第 ${retryCount} 次...`);
