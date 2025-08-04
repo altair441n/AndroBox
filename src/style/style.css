@@ -75,6 +75,9 @@ h1, h2, h3 {
   padding: 10px 15px;
   border-radius: 5px;
   margin-bottom: 15px;
+}
+
+.loading-active {
   display: flex;
   align-items: center;
 }
@@ -712,7 +715,7 @@ select:-moz-focusring {
 }
 
 .device-info-panel {
-  padding: 8px 15px;
+  padding: 10px 15px;
   border-radius: 5px;
   display: flex;
   align-items: center;

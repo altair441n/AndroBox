@@ -42,7 +42,7 @@ function showLoading(container, message = '正在加载...') {
   const loadingDiv = document.createElement('div');
   loadingDiv.id = 'loading';
   loadingDiv.innerHTML = `<div class="loading"></div> ${message}`;
-  loadingDiv.className = 'alert alert-warning';
+  loadingDiv.className = 'alert alert-warning loading-active';
   container.appendChild(loadingDiv);
   return loadingDiv;
 }
