@@ -54,11 +54,11 @@ window.services = {
   stopDeviceMonitor: device.stopDeviceMonitor,
 
   // APK 分析相关函数
-  analyze: analyze.analyze,
-  getInfo: analyze.getInfo,
+  analyzeApk: analyze.analyzeApk,
+  getApkInfo: analyze.getApkInfo,
 
   // APK 安装相关函数
-  install: install.install,
+  installApk: install.installApk,
   initDropZone: install.initDropZone,
   uninstallApp: install.uninstallApp,
   clearAppData: install.clearAppData,
@@ -66,5 +66,10 @@ window.services = {
   openAppOnDevice: install.openAppOnDevice,
   stopAppOnDevice: install.stopAppOnDevice,
   debugApp: install.debugApp,
-  getDevicePackages: install.getDevicePackages
+  getDevicePackages: install.getDevicePackages,
+
+  // YADB 功能
+  inputText: yadb.inputText,
+  writeToClipboard: yadb.writeToClipboard,
+  readFromClipboard: yadb.readFromClipboard
 };

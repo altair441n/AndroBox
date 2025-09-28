@@ -38,6 +38,33 @@
           "maxLength": 1
         }
       ]
-    }
+    },
+    {
+      "code": "input_text",
+      "explain": "输入文本",
+      "cmds": [
+        {
+          "type": "over",
+          "label": "输入文本",
+          "minLength": 1
+        }
+      ]
+    },
+    {
+      "code": "write_to_clipboard",
+      "explain": "写入剪贴板",
+      "cmds": [
+        {
+          "type": "over",
+          "label": "写入剪贴板",
+          "minLength": 1
+        }
+      ]
+    },
+    {
+     "code": "read_from_clipboard",
+     "explain": "读取剪贴板",
+     "cmds": ["读取剪贴板"]
+   }
   ]
-} 
+}

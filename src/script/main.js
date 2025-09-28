@@ -143,7 +143,7 @@ function initDropZones() {
       reinstallBtn.style.display = '';
     }
     // 安装 APK
-    services.install(apkPath);
+    services.installApk(apkPath);
   }, services);
 
   // 分析 APK 拖放区
@@ -159,7 +159,7 @@ function initDropZones() {
       reanalyzeBtn.style.display = '';
     }
     // 分析 APK
-    services.analyze(apkPath);
+    services.analyzeApk(apkPath);
   }, services);
 }
 
@@ -185,7 +185,7 @@ function bindEvents() {
         reinstallBtn.style.display = '';
       }
       // 安装 APK
-      services.install(apkPath);
+      services.installApk(apkPath);
     }
   });
 
@@ -193,7 +193,7 @@ function bindEvents() {
   document.getElementById('reinstall-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.install(apkPath);
+    services.installApk(apkPath);
   });
 
   // 处理分析 APK 文件选择
@@ -217,7 +217,7 @@ function bindEvents() {
         reanalyzeBtn.style.display = '';
       }
       // 分析 APK
-      services.analyze(apkPath);
+      services.analyzeApk(apkPath);
     }
   });
 
@@ -225,7 +225,7 @@ function bindEvents() {
   document.getElementById('reanalyze-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.analyze(apkPath);
+    services.analyzeApk(apkPath);
   });
 
   // 保存设置
@@ -279,7 +279,7 @@ function bindEvents() {
       }
 
       // 安装 APK
-      services.install(apkPath);
+      services.installApk(apkPath);
     } else if (code === 'analyze_apk' && type === 'files') {
       // 切换到分析 APK 标签页
       services.switchToTab('analyze-apk');
@@ -300,7 +300,16 @@ function bindEvents() {
       }
 
       // 分析 APK
-      services.analyze(apkPath);
-    }
+      services.analyzeApk(apkPath);
+    } else if (code === 'input_text' && type === 'over') {
+     // 输入文本
+     services.inputText(payload);
+   } else if (code === 'write_to_clipboard' && type === 'over') {
+     // 写入剪贴板
+     services.writeToClipboard(payload);
+   } else if (code === 'read_from_clipboard') {
+     // 读取剪贴板
+     services.readFromClipboard();
+   }
   });
 }

@@ -73,7 +73,7 @@ function getApkBadgingInfo(apkPath) {
 }
 
 // 获取 APK 信息
-function getApkInfo(apkPath) {
+function getApkFileInfo(apkPath) {
   return new Promise(async (resolve, reject) => {
     try {
       // 首先计算文件哈希值
@@ -654,7 +654,7 @@ function cleanup(tempDir) {
 }
 
 // 分析 APK 并显示信息的公共函数
-function analyze(apkPath) {
+function analyzeApk(apkPath) {
   // 清除之前的错误信息
   const apkCard = document.querySelector('#analyze-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
@@ -674,7 +674,7 @@ function analyze(apkPath) {
   showLoading(apkCard, '正在分析 APK 文件...');
 
   // 使用 getInfo 获取应用信息
-  return getInfo(apkPath)
+  return getApkInfo(apkPath)
     .then(info => {
       // 移除加载提示
       removeLoading();
@@ -792,7 +792,7 @@ function checkAndUseIconPng(tempDir, apkInfo) {
 }
 
 // 提取并分析 APKS 文件
-function getApksInfo(packagePath) {
+function getApksFileInfo(packagePath) {
   return new Promise(async (resolve, reject) => {
     try {
       // 创建临时目录
@@ -833,7 +833,7 @@ function getApksInfo(packagePath) {
 
       // 分析找到的 APK 文件
       console.log('开始分析从 APKS 中提取的 APK:', baseApkFile);
-      const apkInfo = await getApkInfo(baseApkFile);
+      const apkInfo = await getApkFileInfo(baseApkFile);
 
       // 检查是否存在独立的icon.png
       checkAndUseIconPng(tempDir, apkInfo);
@@ -857,7 +857,7 @@ function getApksInfo(packagePath) {
 }
 
 // 提取并分析 APKM 文件
-function getApkmInfo(packagePath) {
+function getApkmFileInfo(packagePath) {
   return new Promise(async (resolve, reject) => {
     try {
       // 创建临时目录
@@ -898,7 +898,7 @@ function getApkmInfo(packagePath) {
 
       // 分析找到的 APK 文件
       console.log('开始分析从 APKM 中提取的 APK:', baseApkFile);
-      const apkInfo = await getApkInfo(baseApkFile);
+      const apkInfo = await getApkFileInfo(baseApkFile);
 
       // 检查是否存在独立的icon.png
       checkAndUseIconPng(tempDir, apkInfo);
@@ -922,7 +922,7 @@ function getApkmInfo(packagePath) {
 }
 
 // 提取并分析 XAPK 文件
-function getXapkInfo(packagePath) {
+function getXapkFileInfo(packagePath) {
   return new Promise(async (resolve, reject) => {
     try {
       // 创建临时目录
@@ -987,7 +987,7 @@ function getXapkInfo(packagePath) {
 
       // 分析找到的 APK 文件
       console.log('开始分析从 XAPK 中提取的 APK:', baseApkFile);
-      const apkInfo = await getApkInfo(baseApkFile);
+      const apkInfo = await getApkFileInfo(baseApkFile);
 
       // 检查是否存在独立的icon.png
       checkAndUseIconPng(tempDir, apkInfo);
@@ -1032,7 +1032,7 @@ function findAllApksInDirectory(dir) {
 }
 
 // 获取各种类型 APK 文件的信息的通用方法
-function getInfo(apkPath) {
+function getApkInfo(apkPath) {
   return new Promise(async (resolve, reject) => {
     try {
       // 获取文件扩展名
@@ -1044,16 +1044,16 @@ function getInfo(apkPath) {
 
       switch (extension) {
         case 'apk':
-          infoPromise = getApkInfo(apkPath);
+          infoPromise = getApkFileInfo(apkPath);
           break;
         case 'apks':
-          infoPromise = getApksInfo(apkPath);
+          infoPromise = getApksFileInfo(apkPath);
           break;
         case 'apkm':
-          infoPromise = getApkmInfo(apkPath);
+          infoPromise = getApkmFileInfo(apkPath);
           break;
         case 'xapk':
-          infoPromise = getXapkInfo(apkPath);
+          infoPromise = getXapkFileInfo(apkPath);
           break;
         default:
           return reject(new Error(`不支持的文件格式: ${extension}`));
@@ -1070,6 +1070,6 @@ function getInfo(apkPath) {
 }
 
 module.exports = {
-  analyze,
-  getInfo
+  analyzeApk,
+  getApkInfo
 };

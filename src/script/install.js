@@ -9,7 +9,7 @@ const {getSelectedDeviceId} = require('./device.js');
 const {getInfo} = require('./analyze');
 
 // 安装 APK
-function installApk(deviceId, apkPath, options = ['-r']) {
+function installApkFile(deviceId, apkPath, options = ['-r']) {
   return new Promise(async (resolve, reject) => {
     const adbCommand = getAdbCommand();
 
@@ -85,7 +85,7 @@ async function handleInstallOption(deviceId, apkPath, options = []) {
 }
 
 // 安装 APKS
-function installApks(deviceId, apkPath, options = ['-r']) {
+function installApksFile(deviceId, apkPath, options = ['-r']) {
   return new Promise(async (resolve, reject) => {
     try {
       // 处理安装选项
@@ -164,7 +164,7 @@ function installApks(deviceId, apkPath, options = ['-r']) {
 }
 
 // 安装 APKM
-function installApkm(deviceId, apkPath, options = ['-r']) {
+function installApkmFile(deviceId, apkPath, options = ['-r']) {
   return new Promise(async (resolve, reject) => {
     try {
       // 处理安装选项
@@ -243,7 +243,7 @@ function installApkm(deviceId, apkPath, options = ['-r']) {
 }
 
 // 安装 XAPK
-function installXapk(deviceId, apkPath, options = ['-r']) {
+function installXapkFile(deviceId, apkPath, options = ['-r']) {
   return new Promise(async (resolve, reject) => {
     try {
       // 处理安装选项
@@ -374,7 +374,7 @@ function getSelectedInstallOptions() {
 }
 
 // 处理安装 APK 的 UI 逻辑
-function install(filePath) {
+function installApk(filePath) {
   // 清除之前的错误信息
   const apkCard = document.querySelector('#install-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
@@ -404,16 +404,16 @@ function install(filePath) {
   let installPromise;
   switch (extension) {
     case 'apk':
-      installPromise = installApk(deviceId, filePath, installOptions);
+      installPromise = installApkFile(deviceId, filePath, installOptions);
       break;
     case 'apks':
-      installPromise = installApks(deviceId, filePath, installOptions);
+      installPromise = installApksFile(deviceId, filePath, installOptions);
       break;
     case 'apkm':
-      installPromise = installApkm(deviceId, filePath, installOptions);
+      installPromise = installApkmFile(deviceId, filePath, installOptions);
       break;
     case 'xapk':
-      installPromise = installXapk(deviceId, filePath, installOptions);
+      installPromise = installXapkFile(deviceId, filePath, installOptions);
       break;
     default:
       removeLoading();
@@ -691,7 +691,7 @@ function launchAppAfterInstall(deviceId, options, stdout, resolve) {
 }
 
 module.exports = {
-  install,
+  installApk,
   initDropZone,
   uninstallApp,
   clearAppData,
