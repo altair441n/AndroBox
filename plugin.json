@@ -40,31 +40,36 @@
       ]
     },
     {
-      "code": "input_text",
-      "explain": "输入文本",
+      "code": "send_to_phone",
+      "explain": "发送到手机",
       "cmds": [
         {
           "type": "over",
-          "label": "输入文本",
+          "label": "发送到手机",
           "minLength": 1
         }
       ]
     },
     {
-      "code": "write_to_clipboard",
-      "explain": "写入剪贴板",
+      "code": "send_and_paste",
+      "explain": "发送并粘贴",
       "cmds": [
         {
           "type": "over",
-          "label": "写入剪贴板",
+          "label": "发送并粘贴",
           "minLength": 1
         }
       ]
     },
     {
-     "code": "read_from_clipboard",
-     "explain": "读取剪贴板",
-     "cmds": ["读取剪贴板"]
-   }
+      "code": "copy_from_phone",
+      "explain": "从手机复制",
+      "cmds": ["从手机复制"]
+    },
+    {
+      "code": "screenshot_and_save",
+      "explain": "截图并保存",
+      "cmds": ["截图并保存"]
+    }
   ]
 }

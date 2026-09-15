@@ -28,7 +28,27 @@ body {
   line-height: 1.6;
   color: #333;
   background-color: #f8f9fa;
-  padding: 20px
+  padding: 20px;
+  /* 默认 user-select:none；可复制区域见下方白名单 */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 可复制信息：设备详情、APK 分析结果、报错提示、剪贴板预览等 */
+input,
+textarea,
+.device-info-value,
+.device-info-panel,
+.clipboard-result,
+.alert,
+.command-output,
+.selected-file,
+.permission-list,
+.remembered-device-meta,
+#apk-info td:last-child,
+.signature-cell {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .dark-mode {
@@ -61,6 +81,14 @@ body {
 
 h1, h2, h3 {
   margin-bottom: 15px
+}
+
+/* 卡片内章节标题：略小于 Bootstrap 默认 h3，避免显得过大 */
+.card > h3,
+.section-header h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin-bottom: 12px;
 }
 
 .card {
@@ -137,8 +165,49 @@ h1, h2, h3 {
   border-color: #dc3545
 }
 
+/* 执行中的按钮：文字留在原位但透明，宽度不变，转圈压在中间。
+   Bootstrap 给 .btn 加了 color 过渡，不关掉文字要淡出 150ms，短任务里会连着转圈一起看见。 */
+.btn.is-busy {
+  position: relative;
+  color: transparent !important;
+  transition: none !important;
+  cursor: default;
+  opacity: 1;
+}
+
+.btn.is-busy::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border: 2px solid rgba(255, 255, 255, .4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-spin .6s linear infinite;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .form-group {
   margin-bottom: 15px
+}
+
+.settings-save-row {
+  text-align: center;
+  margin-top: 16px;
+}
+
+.settings-save-row > .btn {
+  display: inline-block;
+  width: auto;
+  min-width: 120px;
 }
 
 label {
@@ -193,6 +262,7 @@ th {
 
 .tab-buttons {
   display: flex;
+  flex-wrap: wrap;
   margin-bottom: 10px;
   border-bottom: 1px solid #ddd
 }
@@ -234,8 +304,7 @@ th {
 /* 确保在键盘导航时也不会显示焦点边框 */
 .tab-button:focus,
 .tab-button:focus-visible,
-.tab-button:focus-within,
-.tab-button:-moz-focusring {
+.tab-button:focus-within {
   outline: none !important;
   box-shadow: none !important;
 }
@@ -294,7 +363,8 @@ th {
   background-color: #f8f9fa;
   border-radius: 4px;
   display: flex;
-  flex-direction: column
+  flex-direction: column;
+  min-width: 0;
 }
 
 .dark-mode .device-info-item {
@@ -312,7 +382,10 @@ th {
 }
 
 .device-info-value {
-  font-weight: 500
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .device-status {
@@ -648,24 +721,316 @@ td::-webkit-scrollbar-thumb:hover {
   font-weight: bold;
 }
 
-/* 确保在键盘导航时按钮不会显示焦点边框 */
+.action-row,
+.path-picker,
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.path-picker input,
+.inline-field input {
+  flex: 1;
+  min-width: 180px;
+}
+
+/* 端口是四位数字，跟着容器拉满整行会显得很空 */
+.inline-field input[type="number"] {
+  flex: 0 1 140px;
+  min-width: 100px;
+}
+
+/* 这些容器靠 gap 控制间距，btn 自带的 margin-right 会让间距偏大 */
+.action-row > .btn,
+.path-picker > .btn,
+.inline-field > .btn,
+.section-header > .btn {
+  margin-right: 0;
+  margin-bottom: 0;
+}
+
+/* 操作按钮统一下限宽度，多行排布时左边缘能对齐 */
+.action-row > .btn,
+.section-header > .btn {
+  min-width: 110px;
+}
+
+#scan-wireless-devices {
+  min-width: 68px;
+}
+
+.action-row + .action-row {
+  margin-top: 10px;
+}
+
+/* 读到的剪贴板内容跟在按钮后面，过长时省略，完整内容放在 title 里 */
+.clipboard-result {
+  flex: 1;
+  min-width: 0;
+  font-size: .875rem;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dark-mode .clipboard-result {
+  color: #aaa;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.remembered-device {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+
+.dark-mode .remembered-device {
+  border-color: #555;
+}
+
+.remembered-device-meta {
+  min-width: 0;
+}
+
+.wireless-device-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.wireless-device-header strong {
+  display: inline;
+}
+
+.wireless-device-tag {
+  font-size: 12px;
+  color: #6c757d;
+  font-weight: normal;
+}
+
+.dark-mode .wireless-device-tag {
+  color: #aaa;
+}
+
+.remembered-device-meta small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.remembered-device .btn {
+  margin-right: 0;
+}
+
+.remembered-device-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.remembered-device-actions .btn {
+  min-width: 68px;
+}
+
+.wireless-pair-code {
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(1.5em + .75rem + 2px);
+  padding: .375rem .75rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: center;
+  letter-spacing: .25em;
+  border: 1px solid #ced4da;
+  border-radius: .25rem;
+}
+
+.dark-mode .wireless-pair-code {
+  background: #2b2b2b;
+  border-color: #555;
+  color: #eee;
+}
+
+.app-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-modal[hidden] {
+  display: none;
+}
+
+.app-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, .4);
+}
+
+.app-modal-dialog {
+  position: relative;
+  width: min(360px, calc(100% - 40px));
+  padding: 20px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+}
+
+.dark-mode .app-modal-dialog {
+  background: #333;
+  color: #eee;
+}
+
+.app-modal-dialog h3 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+
+.app-modal-dialog p {
+  margin: 0 0 16px;
+  color: #666;
+  font-size: .9rem;
+}
+
+.dark-mode .app-modal-dialog p {
+  color: #bbb;
+}
+
+.app-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.app-modal-actions .btn {
+  min-width: 68px;
+  margin: 0;
+}
+
+.app-modal-cancel {
+  color: #333;
+  background: #f1f3f5;
+  border-color: #dee2e6;
+}
+
+.dark-mode .app-modal-cancel {
+  color: #eee;
+  background: #444;
+  border-color: #555;
+}
+
+.wireless-state-connected {
+  border-color: #28a745;
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 0 10px;
+}
+
+.card > .section-header:first-child {
+  margin-top: 0;
+}
+
+.section-header h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+@media (max-width: 620px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 确保按钮在任何状态（聚焦、点击、长按、按住拖拽、键盘导航等）下都不会显示外发光边框或焦点阴影 */
+button:focus,
+button:active,
+button:focus-visible,
 .btn:focus,
+.btn:active,
 .btn:focus-visible,
 .btn:focus-within,
-.btn:-moz-focusring {
+.btn:focus:active,
+.btn.active:focus,
+.btn-primary:focus,
+.btn-primary:active,
+.btn-primary:active:focus,
+.btn-primary.active:focus,
+.btn-danger:focus,
+.btn-danger:active,
+.btn-danger:active:focus,
+.btn-danger.active:focus,
+.btn-success:focus,
+.btn-success:active,
+.btn-success:active:focus,
+.btn-secondary:focus,
+.btn-secondary:active,
+.btn-secondary:active:focus,
+.btn-light:focus,
+.btn-light:active,
+.btn-dark:focus,
+.btn-dark:active,
+.tab-button:focus,
+.tab-button:active,
+.tab-button:focus-visible {
   outline: none !important;
   box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 点击后 :focus 会压暗底色；:not(:hover) 保留 hover 态 */
+.btn-primary:focus:not(:hover) {
+  background-color: #007bff;
+  border-color: #007bff;
+}
+
+.btn-success:focus:not(:hover) {
+  background-color: #28a745;
+  border-color: #28a745;
+}
+
+.btn-danger:focus:not(:hover) {
+  background-color: #dc3545;
+  border-color: #dc3545;
+}
+
+.dark-mode .btn-primary:focus:not(:hover) {
+  background-color: #0069d9;
+  border-color: #0069d9;
 }
 
 /* 确保输入框在聚焦时不会有不必要的黄色边框 */
 input:focus,
 input:focus-visible,
 input:focus-within,
-input:-moz-focusring,
 select:focus,
 select:focus-visible,
-select:focus-within,
-select:-moz-focusring {
+select:focus-within {
   outline: none !important;
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075), 0 0 8px rgba(0, 123, 255, 0.25) !important;
   border-color: #80bdff !important;
@@ -690,7 +1055,6 @@ select:-moz-focusring {
   -o-user-drag: none;
   user-drag: none;
   pointer-events: none;
-  /* 防止图片被选中 */
   -webkit-user-select: none;
   -moz-user-select: none;
   -ms-user-select: none;
@@ -748,7 +1112,7 @@ select:-moz-focusring {
   margin-bottom: 0;
 }
 
-/* 全局图片防止选择和拖拽 */
+/* 全局图片：不可选中、不可拖拽 */
 img {
   -webkit-user-select: none;
   -moz-user-select: none;

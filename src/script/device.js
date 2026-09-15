@@ -1,349 +1,388 @@
-const {exec, execSync} = require('child_process');
-const {getAdbCommand} = require('./settings.js');
-const {showLoading, removeLoading, showError, formatHash} = require('./utils');
+const {exec} = require('child_process');
+const {
+  getAdbCommand,
+  getAdbExecOptions
+} = require('./settings.js');
+const {execAdb} = require('./adb.js');
+const {showLoading, removeLoading, escapeHtml} = require('./utils');
 
-// 获取设备属性
-function getDeviceProperty(deviceId, property) {
+function isTcpEndpoint(value) {
+  return /^[^:\s]+:\d+$/.test(String(value || '').trim());
+}
+
+function guessWirelessMode(endpoint) {
+  return /:5555$/.test(String(endpoint || '')) ? 'adb-wifi' : 'wireless-debug';
+}
+
+function resolveDeviceMode(device) {
+  return device && device.mode || guessWirelessMode(device && device.endpoint);
+}
+
+function parseAdbDevicesOutput(output) {
+  const devices = new Map();
+  String(output || '').split(/\r?\n/).forEach(line => {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 2) return;
+    const [id, status] = parts;
+    if (!id || /^list$/i.test(id)) return;
+    if (!/^(device|unauthorized|offline)$/.test(status)) return;
+    devices.set(id, status);
+  });
+  return devices;
+}
+
+// adb devices（async）
+async function listAdbDevices() {
   try {
-    const adbCommand = getAdbCommand();
-    // 使用 Node.js 的 child_process 执行命令
-    const result = execSync(`${adbCommand} -s ${deviceId} shell getprop ${property}`, {encoding: 'utf8'});
-    return result.trim();
+    const output = await execAdb(['devices'], {timeout: 3000});
+    return parseAdbDevicesOutput(output);
+  } catch (error) {
+    return new Map();
+  }
+}
+
+async function getDeviceSerial(deviceId) {
+  try {
+    const serial = await execAdb(['-s', deviceId, 'shell', 'getprop', 'ro.serialno'], {timeout: 3000});
+    return serial.trim() || null;
   } catch (error) {
     return null;
   }
 }
 
-// 获取设备电池电量
-function getDeviceBatteryLevel(deviceId) {
+async function fetchDeviceProperty(deviceId, property) {
   try {
-    const adbCommand = getAdbCommand();
-    const result = execSync(`${adbCommand} -s ${deviceId} shell dumpsys battery | grep level`, {encoding: 'utf8'});
-    const match = result.match(/level: (\d+)/);
-    return match ? match[1] : null;
-  } catch (error) {
-    return null;
-  }
-}
-
-// 获取设备屏幕分辨率
-function getDeviceScreenResolution(deviceId) {
-  try {
-    const adbCommand = getAdbCommand();
-    const result = execSync(`${adbCommand} -s ${deviceId} shell wm size`, {encoding: 'utf8'});
-    const match = result.match(/Physical size: (\d+x\d+)/);
-    return match ? match[1] : null;
-  } catch (error) {
-    return null;
-  }
-}
-
-// 获取设备蓝牙名称
-function getDeviceBluetoothName(deviceId) {
-  try {
-    const adbCommand = getAdbCommand();
-    const result = execSync(`${adbCommand} -s ${deviceId} shell settings get secure bluetooth_name`, {encoding: 'utf8'});
+    const result = await execAdb(['-s', deviceId, 'shell', 'getprop', property], {timeout: 3000});
     return result.trim() || null;
   } catch (error) {
     return null;
   }
 }
 
-// 获取连接的设备列表
-function getConnectedDevices() {
+function parseTaggedShellOutput(output) {
+  const map = {};
+  String(output || '').split(/\r?\n/).forEach(line => {
+    const match = /^__([A-Z]+)__=(.*)$/.exec(line.trim());
+    if (match) map[match[1]] = match[2];
+  });
+  return map;
+}
+
+// 单次 shell 拉取设备详情（getprop / wm / dumpsys）
+async function fetchDeviceDetails(deviceId) {
+  const script = [
+    'echo __RELEASE__=$(getprop ro.build.version.release)',
+    'echo __SDK__=$(getprop ro.build.version.sdk)',
+    'echo __MODEL__=$(getprop ro.product.model)',
+    'echo __MANU__=$(getprop ro.product.manufacturer)',
+    'echo __ABI__=$(getprop ro.product.cpu.abi)',
+    'echo __DENSITY__=$(getprop ro.sf.lcd_density)',
+    'echo __BT__=$(settings get secure bluetooth_name)',
+    'echo __SIZE__=$(wm size 2>/dev/null | tr "\\n" " ")',
+    'echo __BATT__=$(dumpsys battery 2>/dev/null | grep level: | head -n 1)'
+  ].join(';');
+
   try {
-    const adbCommand = getAdbCommand();
-    // 使用 Node.js 的 child_process 执行命令
-    const result = execSync(`${adbCommand} devices`, {encoding: 'utf8'});
-    const lines = result.split('\n').filter(line => line.trim() !== '' && !line.includes('List of devices attached'));
-    return lines.map(line => {
-      const [id, status] = line.split('\t');
-      // 获取设备详细信息
-      const device = {
-        id,
-        status,
-        androidVersion: getDeviceProperty(id, 'ro.build.version.release'),
-        sdkVersion: getDeviceProperty(id, 'ro.build.version.sdk'),
-        model: getDeviceProperty(id, 'ro.product.model'),
-        manufacturer: getDeviceProperty(id, 'ro.product.manufacturer'),
-        deviceName: getDeviceBluetoothName(id),
-        // 添加更多设备信息
-        cpuAbi: getDeviceProperty(id, 'ro.product.cpu.abi'),
-        screenResolution: getDeviceScreenResolution(id),
-        screenDensity: getDeviceProperty(id, 'ro.sf.lcd_density'),
-        batteryLevel: getDeviceBatteryLevel(id)
-      };
-      return device;
+    const output = await execAdb(['-s', deviceId, 'shell', script], {timeout: 5000});
+    const props = parseTaggedShellOutput(output);
+    const sizeMatch = String(props.SIZE || '').match(/(\d+x\d+)/);
+    const batteryMatch = String(props.BATT || '').match(/level:\s*(\d+)/);
+    return {
+      androidVersion: props.RELEASE || null,
+      sdkVersion: props.SDK || null,
+      model: props.MODEL || null,
+      manufacturer: props.MANU || null,
+      deviceName: props.BT && props.BT !== 'null' ? props.BT : null,
+      cpuAbi: props.ABI || null,
+      screenResolution: sizeMatch ? sizeMatch[1] : null,
+      screenDensity: props.DENSITY || null,
+      batteryLevel: batteryMatch ? batteryMatch[1] : null
+    };
+  } catch (error) {
+    return {
+      androidVersion: null,
+      sdkVersion: null,
+      model: null,
+      manufacturer: null,
+      deviceName: null,
+      cpuAbi: null,
+      screenResolution: null,
+      screenDensity: null,
+      batteryLevel: null
+    };
+  }
+}
+
+function getConnectionKind(deviceId) {
+  if (/^emulator-/.test(deviceId)) return '模拟器';
+  if (isWirelessDebugAlias(deviceId)) return '无线调试';
+  if (!isTcpEndpoint(deviceId)) return 'USB';
+
+  // :5555 → ADB Wi-Fi；其余 TCP → 无线调试
+  if (guessWirelessMode(deviceId) === 'adb-wifi') return 'ADB Wi-Fi';
+  const remembered = require('./wireless').getRememberedWirelessDevices().find(item => item.endpoint === deviceId);
+  if (remembered && remembered.mode === 'adb-wifi') return 'ADB Wi-Fi';
+  return '无线调试';
+}
+
+// 已连接设备列表（async）
+async function getConnectedDevices() {
+  try {
+    const adbMap = await listAdbDevices();
+    const ids = [];
+    adbMap.forEach((status, id) => {
+      if (status === 'device' || status === 'unauthorized' || status === 'offline') ids.push(id);
     });
+    const devices = await Promise.all(ids.map(async id => {
+      const status = adbMap.get(id);
+      if (status !== 'device') {
+        return {
+          id,
+          status,
+          androidVersion: null,
+          sdkVersion: null,
+          model: null,
+          manufacturer: null,
+          deviceName: null,
+          cpuAbi: null,
+          screenResolution: null,
+          screenDensity: null,
+          batteryLevel: null
+        };
+      }
+      const details = await fetchDeviceDetails(id);
+      return {id, status, ...details};
+    }));
+    return devices;
   } catch (error) {
     console.error('获取设备列表失败: ', error);
     return [];
   }
 }
 
-// 获取 ADB 版本信息
-function getAdbVersion() {
-  try {
-    const adbCommand = getAdbCommand();
-    const result = execSync(`${adbCommand} version`, {encoding: 'utf8'});
-    return result.trim();
-  } catch (error) {
-    return '获取失败';
+function isWirelessDebugAlias(deviceId) {
+  const id = String(deviceId || '');
+  return /^adbd?-/i.test(id) || /adb-tls/i.test(id);
+}
+
+function parseAdbAliasSerial(deviceId) {
+  // 从 adb devices ID 解析序列号，用于匹配历史；界面设备 ID 仍用原字符串
+  const stripped = String(deviceId || '')
+    .replace(/\._adb-tls-.*$/i, '')
+    .replace(/[._]adbd?-tls-.*$/i, '');
+  const match = /^adbd?-(.+)-[A-Za-z0-9]+$/i.exec(stripped);
+  return match ? match[1] : null;
+}
+
+function isUsbDeviceId(deviceId) {
+  if (!deviceId || /^emulator-/.test(deviceId)) return false;
+  if (isTcpEndpoint(deviceId) || isWirelessDebugAlias(deviceId)) return false;
+  return true;
+}
+
+function isAdbWifiTransport(deviceId) {
+  return isTcpEndpoint(deviceId) && guessWirelessMode(deviceId) === 'adb-wifi';
+}
+
+function isWirelessDebugTransport(deviceId) {
+  if (isWirelessDebugAlias(deviceId)) return true;
+  return isTcpEndpoint(deviceId) && !isAdbWifiTransport(deviceId);
+}
+
+function resolvePreferredDeviceId(devices, preferredId) {
+  if (!preferredId || !devices.length) return null;
+  const exact = devices.find(device => device.id === preferredId);
+  if (exact) return exact.id;
+
+  const remembered = require('./wireless').getRememberedWirelessDevices().find(item => item.endpoint === preferredId);
+  if (remembered && remembered.mode === 'adb-wifi') {
+    const wifi = devices.find(device => device.id === remembered.endpoint);
+    return wifi ? wifi.id : null;
+  }
+
+  const serial = (remembered && remembered.serial) || parseAdbAliasSerial(preferredId);
+  if (!serial) return null;
+  const matched = devices.find(device =>
+    isWirelessDebugTransport(device.id) && parseAdbAliasSerial(device.id) === serial
+  );
+  return matched ? matched.id : null;
+}
+
+// 刷新设备列表。并发合并；quiet 时跳过 loading，传输签名未变则直接返回
+let deviceListRefreshInflight = null;
+let deviceListRefreshQueued = null; // {preferredId, quiet}
+let deviceMonitorRefreshTimer = null;
+let lastDeviceListFingerprint = '';
+let lastTransportSignature = '';
+
+function buildTransportSignature(adbMap) {
+  return [...adbMap.entries()]
+    .map(([id, status]) => `${id}:${status}`)
+    .sort()
+    .join('|');
+}
+
+function buildDeviceListFingerprint(devices, selectedId) {
+  return devices
+    .map(device => [
+      device.id,
+      device.status || '',
+      device.androidVersion || '',
+      device.sdkVersion || '',
+      device.model || '',
+      device.manufacturer || '',
+      device.deviceName || '',
+      device.cpuAbi || '',
+      device.screenResolution || '',
+      device.batteryLevel || ''
+    ].join('~'))
+    .concat([`sel:${selectedId || ''}`])
+    .join('|');
+}
+
+function updateInstallDeviceBanner(deviceId, deviceName) {
+  const hasDevice = Boolean(deviceId);
+  const currentPanel = document.getElementById('install-current-device');
+  const noDevicePanel = document.getElementById('install-no-device');
+  const idEl = document.getElementById('install-device-id');
+  const nameEl = document.getElementById('install-device-name');
+
+  if (currentPanel) currentPanel.style.display = hasDevice ? 'block' : 'none';
+  if (noDevicePanel) noDevicePanel.style.display = hasDevice ? 'none' : 'block';
+
+  if (idEl) {
+    const nextId = deviceId || '未选择设备';
+    if (idEl.textContent !== nextId) idEl.textContent = nextId;
+    if (deviceId) idEl.title = deviceId;
+    else idEl.removeAttribute('title');
+  }
+  if (nameEl) {
+    const nextName = deviceName || '未选择设备';
+    if (nameEl.textContent !== nextName) nameEl.textContent = nextName;
   }
 }
 
-// 获取 Java 版本信息
-function getJavaVersion() {
-  try {
-    const result = execSync('java -version 2>&1', {encoding: 'utf8'});
-    return result.trim();
-  } catch (error) {
-    return '获取失败';
+async function refreshDeviceList(preferredId = null, options = {}) {
+  const quiet = options.quiet === true;
+
+  if (deviceListRefreshInflight) {
+    const prev = deviceListRefreshQueued || {preferredId: null, quiet: true};
+    deviceListRefreshQueued = {
+      preferredId: preferredId != null ? preferredId : prev.preferredId,
+      quiet: prev.quiet && quiet
+    };
+    return deviceListRefreshInflight;
   }
-}
 
-// 发送按键到设备
-function sendToDevice(keyCode, deviceId = null) {
-  return new Promise((resolve, reject) => {
-    try {
-      // 如果没有指定设备ID，则使用当前选中的设备
-      if (!deviceId) {
-        deviceId = getSelectedDeviceId();
-        if (!deviceId) {
-          reject(new Error('未选择设备'));
-          return;
-        }
-      }
-
-      const adbCommand = getAdbCommand();
-      exec(`${adbCommand} -s ${deviceId} shell input keyevent ${keyCode}`, (error, stdout, stderr) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(true);
-      });
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-// 截图设备屏幕
-function screenshotDevice(destPath, deviceId = null) {
-  return new Promise((resolve, reject) => {
-    try {
-      // 如果没有指定设备ID，则使用当前选中的设备
-      if (!deviceId) {
-        deviceId = getSelectedDeviceId();
-        if (!deviceId) {
-          reject(new Error('未选择设备'));
-          return;
-        }
-      }
-
-      const adbCommand = getAdbCommand();
-      const tempPath = '/sdcard/screenshot.png';
-
-      // 先截图到设备
-      exec(`${adbCommand} -s ${deviceId} shell screencap -p ${tempPath}`, (error, stdout, stderr) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-
-        // 从设备拉取到本地
-        exec(`${adbCommand} -s ${deviceId} pull ${tempPath} "${destPath}"`, (error2, stdout2, stderr2) => {
-          if (error2) {
-            reject(error2);
-            return;
-          }
-
-          // 删除设备上的临时文件
-          exec(`${adbCommand} -s ${deviceId} shell rm ${tempPath}`);
-          resolve(destPath);
-        });
-      });
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-// 录制设备屏幕
-function recordDeviceScreen(destPath, timeLimit = 180, deviceId = null) {
-  return new Promise((resolve, reject) => {
-    try {
-      // 如果没有指定设备ID，则使用当前选中的设备
-      if (!deviceId) {
-        deviceId = getSelectedDeviceId();
-        if (!deviceId) {
-          reject(new Error('未选择设备'));
-          return;
-        }
-      }
-
-      const adbCommand = getAdbCommand();
-      const tempPath = '/sdcard/screenrecord.mp4';
-
-      // 录制屏幕
-      const process = exec(`${adbCommand} -s ${deviceId} shell screenrecord --time-limit ${timeLimit} ${tempPath}`);
-
-      // 返回进程，以便外部能够结束录制
-      resolve({
-        process,
-        stopAndSave: () => {
-          return new Promise((innerResolve, innerReject) => {
-            // 杀死录制进程
-            process.kill();
-
-            // 等待一下确保文件写入完成
-            setTimeout(() => {
-              // 从设备拉取到本地
-              exec(`${adbCommand} -s ${deviceId} pull ${tempPath} "${destPath}"`, (error, stdout, stderr) => {
-                if (error) {
-                  innerReject(error);
-                  return;
-                }
-
-                // 删除设备上的临时文件
-                exec(`${adbCommand} -s ${deviceId} shell rm ${tempPath}`);
-                innerResolve(destPath);
-              });
-            }, 1000);
-          });
-        }
-      });
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-// 获取设备 WiFi 信息
-function getDeviceWifiInfo(deviceId = null) {
-  return new Promise((resolve, reject) => {
-    try {
-      // 如果没有指定设备ID，则使用当前选中的设备
-      if (!deviceId) {
-        deviceId = getSelectedDeviceId();
-        if (!deviceId) {
-          reject(new Error('未选择设备'));
-          return;
-        }
-      }
-
-      const adbCommand = getAdbCommand();
-      exec(`${adbCommand} -s ${deviceId} shell dumpsys wifi`, (error, stdout, stderr) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(stdout);
-      });
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-// 获取设备电话信息
-function getDevicePhoneInfo(deviceId = null) {
-  return new Promise((resolve, reject) => {
-    try {
-      // 如果没有指定设备ID，则使用当前选中的设备
-      if (!deviceId) {
-        deviceId = getSelectedDeviceId();
-        if (!deviceId) {
-          reject(new Error('未选择设备'));
-          return;
-        }
-      }
-
-      const adbCommand = getAdbCommand();
-      exec(`${adbCommand} -s ${deviceId} shell dumpsys telephony.registry`, (error, stdout, stderr) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(stdout);
-      });
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-// 刷新设备列表
-function refreshDeviceList() {
   const deviceList = document.getElementById('device-list');
-  showLoading(deviceList, '正在加载设备列表...');
+  if (!quiet) {
+    showLoading(deviceList, '正在加载设备列表...');
+  }
 
-  try {
-    // 获取当前选中的设备ID（在刷新前保存）
+  deviceListRefreshInflight = (async () => {
     const previousSelectedDeviceId = getSelectedDeviceId();
+    try {
+      // quiet：adb devices 传输签名未变则返回
+      if (quiet && preferredId == null) {
+        const adbMap = await listAdbDevices();
+        const transportSig = buildTransportSignature(adbMap);
+        if (transportSig === lastTransportSignature && lastDeviceListFingerprint) {
+          return;
+        }
+        lastTransportSignature = transportSig;
+      }
 
-    // 直接调用模块内部的函数
-    const devices = getConnectedDevices();
+      const devices = await getConnectedDevices();
 
-    if (devices.length === 0) {
-      deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
-      document.getElementById('install-current-device').style.display = 'none';
-      document.getElementById('install-no-device').style.display = 'block';
-      return;
-    }
+      if (devices.length === 0) {
+        lastDeviceListFingerprint = '';
+        lastTransportSignature = '';
+        if (!quiet) removeLoading(deviceList);
+        deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
+        updateInstallDeviceBanner(null, null);
+        if (previousSelectedDeviceId && window.services.updateYadbStatus) {
+          window.services.updateYadbStatus();
+        }
+        return;
+      }
 
-    document.getElementById('install-current-device').style.display = 'block';
-    document.getElementById('install-no-device').style.display = 'none';
+      if (!quiet || preferredId != null) {
+        lastTransportSignature = buildTransportSignature(
+          new Map(devices.map(device => [device.id, device.status || 'device']))
+        );
+      }
 
-    // 检查之前选中的设备是否仍然存在
-    const previousDeviceExists = previousSelectedDeviceId && devices.some(device => device.id === previousSelectedDeviceId);
+      const selectedId = resolvePreferredDeviceId(devices, preferredId)
+        || (previousSelectedDeviceId && devices.some(device => device.id === previousSelectedDeviceId)
+          ? previousSelectedDeviceId
+          : devices[0].id);
 
-    let html = '';
-    devices.forEach((device, index) => {
-      // 如果之前选中的设备存在，就选中它；否则选中第一个设备
-      const isSelected = previousDeviceExists
-        ? device.id === previousSelectedDeviceId
-        : index === 0;
+      const fingerprint = buildDeviceListFingerprint(devices, selectedId);
+      const selectedDevice = devices.find(device => device.id === selectedId);
+      const displayName = (selectedDevice && (selectedDevice.deviceName || selectedDevice.model)) || '未知设备';
 
-      html += `
-          <div class="device-item ${isSelected ? 'selected' : ''}" data-device-id="${device.id}" data-device-name="${device.deviceName || device.model || '未知设备'}">
+      // quiet：详情指纹未变则只同步安装页横幅
+      if (quiet && fingerprint === lastDeviceListFingerprint) {
+        updateInstallDeviceBanner(selectedId, displayName);
+        return;
+      }
+      lastDeviceListFingerprint = fingerprint;
+
+      let html = '';
+      devices.forEach(device => {
+        const isSelected = device.id === selectedId;
+        const name = device.deviceName || device.model || '未知设备';
+        const safeId = escapeHtml(device.id);
+        const safeName = escapeHtml(name);
+        const safeSdk = escapeHtml(device.sdkVersion || '');
+        const safeAndroid = escapeHtml(device.androidVersion || '未知');
+        const safeSdkLabel = escapeHtml(device.sdkVersion || '未知');
+        const safeDeviceName = escapeHtml(device.deviceName || '未知');
+        const safeModel = escapeHtml(device.model || '未知');
+        const safeManu = escapeHtml(device.manufacturer || '未知');
+        const safeAbi = escapeHtml(device.cpuAbi || '未知');
+        const safeRes = escapeHtml(device.screenResolution || '未知');
+        const safeBatt = escapeHtml(device.batteryLevel || '未知');
+        const kind = escapeHtml(getConnectionKind(device.id));
+
+        html += `
+          <div class="device-item ${isSelected ? 'selected' : ''}" data-device-id="${safeId}" data-device-name="${safeName}" data-device-sdk="${safeSdk}">
             <div class="device-info">
               <div class="device-info-item">
-                <span class="device-info-label">设备 ID</span>
-                <span class="device-info-value">${device.id}</span>
+                <span class="device-info-label">设备 ID · ${kind}</span>
+                <span class="device-info-value" title="${safeId}">${safeId}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">Android 版本</span>
-                <span class="device-info-value">${device.androidVersion || '未知'}</span>
+                <span class="device-info-value">${safeAndroid}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">SDK 版本</span>
-                <span class="device-info-value">${device.sdkVersion || '未知'}</span>
+                <span class="device-info-value">${safeSdkLabel}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">设备名称</span>
-                <span class="device-info-value">${device.deviceName || '未知'}</span>
+                <span class="device-info-value">${safeDeviceName}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">设备型号</span>
-                <span class="device-info-value">${device.model || '未知'}</span>
+                <span class="device-info-value">${safeModel}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">制造商</span>
-                <span class="device-info-value">${device.manufacturer || '未知'}</span>
+                <span class="device-info-value">${safeManu}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">CPU 架构</span>
-                <span class="device-info-value">${device.cpuAbi || '未知'}</span>
+                <span class="device-info-value">${safeAbi}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">屏幕分辨率</span>
-                <span class="device-info-value">${device.screenResolution || '未知'}</span>
+                <span class="device-info-value">${safeRes}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">电池电量</span>
-                <span class="device-info-value">${device.batteryLevel || '未知'}</span>
+                <span class="device-info-value">${safeBatt}</span>
               </div>
             </div>
             <div class="device-select" data-selected="${isSelected}">
@@ -351,58 +390,62 @@ function refreshDeviceList() {
             </div>
           </div>
         `;
-    });
-
-    deviceList.innerHTML = html;
-
-    // 添加设备选择事件监听
-    document.querySelectorAll('.device-select').forEach(selectBtn => {
-      selectBtn.addEventListener('click', function () {
-        const selected = this.getAttribute('data-selected') === 'true';
-        if (!selected) {
-          // 先取消所有选中状态
-          document.querySelectorAll('.device-select').forEach(btn => {
-            btn.setAttribute('data-selected', 'false');
-            btn.classList.remove('selected');
-            btn.querySelector('img').src = "res/img/ic_unselected.png";
-            // 移除所有设备项的选中样式
-            document.querySelectorAll('.device-item').forEach(item => {
-              item.classList.remove('selected');
-            });
-          });
-
-          // 设置当前为选中状态
-          this.setAttribute('data-selected', 'true');
-          this.classList.add('selected');
-          this.querySelector('img').src = "res/img/ic_selected.png";
-          // 为当前设备项添加选中样式
-          this.closest('.device-item').classList.add('selected');
-          
-          // 更新安装页面的设备信息
-          const deviceItem = this.closest('.device-item');
-          const deviceId = deviceItem.getAttribute('data-device-id');
-          const deviceName = deviceItem.getAttribute('data-device-name');
-          document.getElementById('install-device-id').textContent = deviceId;
-          document.getElementById('install-device-name').textContent = deviceName;
-        }
       });
-    });
-  } catch (error) {
-    console.error('刷新设备列表出错: ', error);
-    deviceList.innerHTML = '<div class="alert alert-danger">获取设备列表失败，请检查 ADB 连接。</div>';
-  }
-  
-  // 初始化安装页面的设备信息
-  const selectedDevice = document.querySelector('.device-item.selected');
-  if (selectedDevice) {
-    const deviceId = selectedDevice.getAttribute('data-device-id');
-    const deviceName = selectedDevice.getAttribute('data-device-name');
-    document.getElementById('install-device-id').textContent = deviceId;
-    document.getElementById('install-device-name').textContent = deviceName;
-  } else {
-    document.getElementById('install-device-id').textContent = '未选择设备';
-    document.getElementById('install-device-name').textContent = '未选择设备';
-  }
+
+      if (!quiet) removeLoading(deviceList);
+      deviceList.innerHTML = html;
+
+      document.querySelectorAll('.device-select').forEach(selectBtn => {
+        selectBtn.addEventListener('click', function () {
+          const selected = this.getAttribute('data-selected') === 'true';
+          if (!selected) {
+            document.querySelectorAll('.device-select').forEach(btn => {
+              btn.setAttribute('data-selected', 'false');
+              btn.classList.remove('selected');
+              btn.querySelector('img').src = 'res/img/ic_unselected.png';
+              document.querySelectorAll('.device-item').forEach(item => {
+                item.classList.remove('selected');
+              });
+            });
+
+            this.setAttribute('data-selected', 'true');
+            this.classList.add('selected');
+            this.querySelector('img').src = 'res/img/ic_selected.png';
+            this.closest('.device-item').classList.add('selected');
+
+            const deviceItem = this.closest('.device-item');
+            const deviceId = deviceItem.getAttribute('data-device-id');
+            const deviceName = deviceItem.getAttribute('data-device-name');
+            updateInstallDeviceBanner(deviceId, deviceName);
+            lastDeviceListFingerprint = '';
+            if (window.services.updateYadbStatus) window.services.updateYadbStatus();
+          }
+        });
+      });
+
+      updateInstallDeviceBanner(selectedId, displayName);
+    } catch (error) {
+      console.error('刷新设备列表出错: ', error);
+      if (!quiet) {
+        removeLoading(deviceList);
+        deviceList.innerHTML = '<div class="alert alert-danger">获取设备列表失败，请检查 ADB 连接。</div>';
+      }
+    }
+
+    const currentSelectedId = getSelectedDeviceId();
+    if (currentSelectedId !== previousSelectedDeviceId && window.services.updateYadbStatus) {
+      window.services.updateYadbStatus();
+    }
+  })().finally(() => {
+    deviceListRefreshInflight = null;
+    if (deviceListRefreshQueued !== null) {
+      const queued = deviceListRefreshQueued;
+      deviceListRefreshQueued = null;
+      refreshDeviceList(queued.preferredId, {quiet: queued.quiet});
+    }
+  });
+
+  return deviceListRefreshInflight;
 }
 
 // 获取当前选中的设备ID
@@ -414,27 +457,11 @@ function getSelectedDeviceId() {
   return null;
 }
 
-// 执行带有设备参数的 ADB 命令
-function executeAdbCommand(command, callback) {
-  const deviceId = getSelectedDeviceId();
-
-  if (!deviceId) {
-    showError('请先选择一个设备');
-    if (callback) callback(new Error('未选择设备'), null);
-    return;
-  }
-
-  const adbCommand = getAdbCommand();
-  const fullCommand = `${adbCommand} -s ${deviceId} ${command}`;
-
-  exec(fullCommand, (error, stdout, stderr) => {
-    if (error) {
-      console.error(`执行命令出错: ${error}`);
-      if (callback) callback(error, null);
-      return;
-    }
-    if (callback) callback(null, stdout);
-  });
+function getSelectedDeviceSdk() {
+  const selectedDevice = document.querySelector('.device-item.selected');
+  if (!selectedDevice) return null;
+  const sdk = Number(selectedDevice.getAttribute('data-device-sdk'));
+  return Number.isInteger(sdk) ? sdk : null;
 }
 
 // 监听设备连接状态变化
@@ -450,96 +477,102 @@ function startDeviceMonitor() {
     return;
   }
 
-  // 如果超过最大重试次数，暂停一段时间后再重试
   if (retryCount >= MAX_RETRY_COUNT) {
     console.log(`已连续重试 ${retryCount} 次，不再重试`);
     return;
   }
 
-  try {
-    const adbCommand = getAdbCommand();
-    console.log('启动设备监听...');
+  const adbCommand = getAdbCommand();
+  console.log('启动设备监听...');
 
-    // 先执行一次 devices 命令，确保服务正常
-    try {
-      execSync(`${adbCommand} devices`, {encoding: 'utf8'});
+  // start-server → devices → track-devices；stdout 变化后 300ms 合并一次 quiet 刷新
+  Promise.resolve()
+    .then(() => execAdb(['start-server'], {timeout: 8000}))
+    .then(() => execAdb(['devices'], {timeout: 3000}))
+    .then(() => {
       console.log('ADB 连接测试成功');
-    } catch (error) {
-      console.error('ADB 连接测试失败: ', error);
-      throw new Error(`无法执行 ADB 命令: ${error.message}`);
-    }
+      deviceMonitorProcess = exec(`${adbCommand} track-devices`, getAdbExecOptions());
 
-    // 使用 track-devices 命令监听设备状态变化
-    deviceMonitorProcess = exec(`${adbCommand} track-devices`, {encoding: 'utf8'});
+      deviceMonitorProcess.stdout.on('data', (data) => {
+        if (retryCount > 0) {
+          console.log('监听成功接收数据，重置重试计数');
+          retryCount = 0;
+        }
+        console.log('设备状态变化: ', data);
+        clearTimeout(deviceMonitorRefreshTimer);
+        deviceMonitorRefreshTimer = setTimeout(() => {
+          refreshDeviceList(null, {quiet: true});
+        }, 300);
+      });
 
-    // 监听输出数据
-    deviceMonitorProcess.stdout.on('data', (data) => {
-      // 收到数据表示监听确实成功，重置重试计数
-      if (retryCount > 0) {
-        console.log('监听成功接收数据，重置重试计数');
-        retryCount = 0;
-      }
+      deviceMonitorProcess.stderr.on('data', (data) => {
+        console.error('设备监听错误: ', data);
+      });
 
-      console.log('设备状态变化: ', data);
-      // 更新设备列表
-      refreshDeviceList();
-    });
-
-    // 监听错误
-    deviceMonitorProcess.stderr.on('data', (data) => {
-      console.error('设备监听错误: ', data);
-    });
-
-    // 监听进程结束
-    deviceMonitorProcess.on('close', (code) => {
-      console.log(`设备监听进程已结束，退出码 ${code}`);
+      deviceMonitorProcess.on('close', (code) => {
+        console.log(`设备监听进程已结束，退出码 ${code}`);
+        deviceMonitorProcess = null;
+        retryCount++;
+        console.log(`正在重试第 ${retryCount} 次...`);
+        startDeviceMonitor();
+      });
+    })
+    .catch(error => {
+      console.error('启动设备监听失败: ', error);
       deviceMonitorProcess = null;
-
-      // 无论退出码如何，立即重启监听
-      retryCount++;  // 增加重试计数
-      console.log(`正在重试第 ${retryCount} 次...`);
-      startDeviceMonitor();
+      retryCount++;
+      console.log(`启动失败，正在重试第 ${retryCount} 次...`);
+      setTimeout(() => startDeviceMonitor(), 1000);
     });
-
-    return deviceMonitorProcess;
-  } catch (error) {
-    console.error('启动设备监听失败: ', error);
-    deviceMonitorProcess = null;
-    retryCount++;  // 增加重试计数
-    console.log(`启动失败，正在重试第 ${retryCount} 次...`);
-    startDeviceMonitor();
-    return null;
-  }
 }
 
 // 停止设备监听
 function stopDeviceMonitor() {
+  if (deviceMonitorRefreshTimer) {
+    clearTimeout(deviceMonitorRefreshTimer);
+    deviceMonitorRefreshTimer = null;
+  }
   if (deviceMonitorProcess) {
     console.log('停止设备监听...');
     deviceMonitorProcess.kill();
     deviceMonitorProcess = null;
-    retryCount = 0;  // 重置重试计数
+    retryCount = 0;
     return true;
   }
+  retryCount = 0;
   return false;
 }
 
+function wirelessApi() {
+  return require('./wireless');
+}
+
 module.exports = {
-  getDeviceProperty,
-  getDeviceBatteryLevel,
-  getDeviceScreenResolution,
-  getDeviceBluetoothName,
   getConnectedDevices,
-  getAdbVersion,
-  getJavaVersion,
-  sendToDevice,
-  screenshotDevice,
-  recordDeviceScreen,
-  getDeviceWifiInfo,
-  getDevicePhoneInfo,
   refreshDeviceList,
   getSelectedDeviceId,
-  executeAdbCommand,
+  getSelectedDeviceSdk,
   startDeviceMonitor,
-  stopDeviceMonitor
-}; 
+  stopDeviceMonitor,
+  listAdbDevices,
+  fetchDeviceProperty,
+  getDeviceSerial,
+  parseAdbDevicesOutput,
+  isTcpEndpoint,
+  isUsbDeviceId,
+  isWirelessDebugAlias,
+  isWirelessDebugTransport,
+  isAdbWifiTransport,
+  parseAdbAliasSerial,
+  guessWirelessMode,
+  resolveDeviceMode,
+  getConnectionKind,
+  // 无线 API 仍从 device 转发，preload 不用改调用路径
+  getRememberedWirelessDevices: (...args) => wirelessApi().getRememberedWirelessDevices(...args),
+  getWirelessDeviceList: (...args) => wirelessApi().getWirelessDeviceList(...args),
+  forgetWirelessDevice: (...args) => wirelessApi().forgetWirelessDevice(...args),
+  connectWirelessDevice: (...args) => wirelessApi().connectWirelessDevice(...args),
+  disconnectWirelessDevice: (...args) => wirelessApi().disconnectWirelessDevice(...args),
+  pairWirelessWithCode: (...args) => wirelessApi().pairWirelessWithCode(...args),
+  enableAdbWifi: (...args) => wirelessApi().enableAdbWifi(...args)
+};

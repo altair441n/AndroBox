@@ -1,150 +1,169 @@
 const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
-const {execSync} = require('child_process');
-const {showLoading, getPlatform} = require('./utils');
+const {execFile} = require('child_process');
+const {showLoading, removeLoading, getPlatform} = require('./utils');
 
 // 配置文件路径
 const CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
 
-// 确保配置目录存在
-function ensureConfigDir() {
-  const configDir = path.dirname(CONFIG_FILE);
-  if (!fs.existsSync(configDir)) {
-    fs.mkdirSync(configDir, {recursive: true});
-  }
+let configCache = null;
+let configLoadPromise = null;
+
+async function ensureConfigDir() {
+  await fsp.mkdir(path.dirname(CONFIG_FILE), {recursive: true});
 }
 
-// 读取配置
-function loadConfig() {
-  try {
-    if (fs.existsSync(CONFIG_FILE)) {
-      return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-    }
-    return {};
-  } catch (error) {
-    console.error('读取配置文件失败:', error);
-    return {};
+// 从磁盘异步加载并写入内存缓存；getAdbPath 等读缓存
+async function loadConfig() {
+  if (configCache) return configCache;
+  if (!configLoadPromise) {
+    configLoadPromise = (async () => {
+      try {
+        const text = await fsp.readFile(CONFIG_FILE, 'utf8');
+        configCache = JSON.parse(text);
+      } catch (error) {
+        if (error && error.code !== 'ENOENT') {
+          console.error('读取配置文件失败:', error);
+        }
+        configCache = {};
+      }
+      return configCache;
+    })().finally(() => {
+      configLoadPromise = null;
+    });
   }
+  return configLoadPromise;
 }
 
-// 保存配置
-function saveConfig(config) {
+function getCachedConfig() {
+  return configCache || {};
+}
+
+async function saveConfig(config) {
+  configCache = config || {};
   try {
-    ensureConfigDir();
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
+    await ensureConfigDir();
+    await fsp.writeFile(CONFIG_FILE, JSON.stringify(configCache, null, 2), 'utf8');
   } catch (error) {
     console.error('保存配置文件失败:', error);
   }
+  return configCache;
 }
 
-// 获取 ADB 命令路径
+// 读内存缓存。调用方须先 await loadConfig()
 function getAdbPath() {
-  const config = loadConfig();
-  return config.adbPath || 'adb';
+  return getCachedConfig().adbPath || 'adb';
 }
 
-// 获取 AAPT 命令路径
-function getAaptPath() {
-  const config = loadConfig();
-  return config.aaptPath || 'aapt';
+function getDefaultScreenshotDir() {
+  if (typeof utools !== 'undefined' && typeof utools.getPath === 'function') {
+    return utools.getPath('downloads');
+  }
+  return path.join(os.homedir(), 'Downloads');
 }
 
-// 获取 ADB 命令
+function getScreenshotDir() {
+  return getCachedConfig().screenshotDir || getDefaultScreenshotDir();
+}
+
+function quoteCmdPath(cmdPath) {
+  if (!cmdPath) {
+    return '""';
+  }
+  const trimmed = String(cmdPath).trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed;
+  }
+  return `"${trimmed}"`;
+}
+
 function getAdbCommand() {
-  return getAdbPath();
+  return quoteCmdPath(getAdbPath());
 }
 
-// 获取 AAPT 命令
-function getAaptCommand() {
-  return getAaptPath();
+function getAdbEnv() {
+  return Object.assign({}, process.env, {ADB_MDNS_AUTO_CONNECT: '0'});
 }
 
-// 检查 ADB 是否在环境变量中
+const ADB_DEFAULT_TIMEOUT_MS = 8000;
+const ADB_MDNS_TIMEOUT_MS = 5000;
+
+function getAdbExecOptions(extra) {
+  return Object.assign({
+    encoding: 'utf8',
+    env: getAdbEnv(),
+    timeout: ADB_DEFAULT_TIMEOUT_MS,
+    killSignal: 'SIGKILL'
+  }, extra);
+}
+
 function checkAdbInPath() {
-  try {
-    const adbCommand = getAdbCommand();
-    // 使用 Node.js 的 child_process 执行命令
-    const result = execSync(`${adbCommand} version`, {encoding: 'utf8'});
-    return {installed: true, version: result.trim()};
-  } catch (error) {
-    return {installed: false, error: error.message};
-  }
+  return new Promise(resolve => {
+    execFile(getAdbPath(), ['version'], getAdbExecOptions({timeout: 3000}), (error, stdout, stderr) => {
+      if (error) {
+        resolve({installed: false, error: error.message});
+        return;
+      }
+      resolve({installed: true, version: (stdout || stderr || '').trim()});
+    });
+  });
 }
 
-// 检查 AAPT 是否在环境变量中
-function checkAaptInPath() {
-  try {
-    const aaptCommand = getAaptCommand();
-    // 使用 Node.js 的 child_process 执行命令
-    const result = execSync(`${aaptCommand} version`, {encoding: 'utf8'});
-    return {installed: true, version: result.trim()};
-  } catch (error) {
-    return {installed: false, error: error.message};
-  }
-}
-
-// 根据操作系统设置输入框的占位符
 function setPlaceholdersByPlatform() {
   const platform = getPlatform();
   const adbPathInput = document.getElementById('adb-path');
-  const aaptPathInput = document.getElementById('aapt-path');
 
   if (platform === 'win32') {
-    // Windows 平台
     adbPathInput.placeholder = "例如：C:\\Users\\用户名\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
-    aaptPathInput.placeholder = "例如：C:\\Users\\用户名\\AppData\\Local\\Android\\Sdk\\build-tools\\版本号\\aapt.exe";
   } else if (platform === 'darwin') {
-    // macOS 平台
     adbPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/platform-tools/adb";
-    aaptPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/build-tools/版本号/aapt";
   } else {
-    // Linux 和其他平台
     adbPathInput.placeholder = "例如：/home/用户名/Android/sdk/platform-tools/adb";
-    aaptPathInput.placeholder = "例如：/home/用户名/Android/sdk/build-tools/版本号/aapt";
   }
 }
 
-// 检查 ADB 状态
-function checkAdbStatus() {
+async function checkAdbStatus() {
   const adbStatus = document.getElementById('adb-status');
   showLoading(adbStatus, '正在检查 ADB 环境...');
 
-  const result = checkAdbInPath();
+  const result = await checkAdbInPath();
+  removeLoading(adbStatus);
 
   if (result.installed) {
-    adbStatus.innerHTML = `<strong>ADB 已安装!</strong> 版本: ${result.version}`;
+    adbStatus.textContent = '';
+    const strong = document.createElement('strong');
+    strong.textContent = 'ADB 已安装!';
+    adbStatus.appendChild(strong);
+    adbStatus.appendChild(document.createTextNode(` 版本: ${result.version}`));
     adbStatus.className = 'alert alert-success';
   } else {
-    adbStatus.innerHTML = `<strong>ADB 未安装或未添加到环境变量!</strong> 请在设置中配置 ADB 路径。`;
+    adbStatus.textContent = '';
+    const strong = document.createElement('strong');
+    strong.textContent = 'ADB 未安装或未添加到环境变量!';
+    adbStatus.appendChild(strong);
+    adbStatus.appendChild(document.createTextNode(' 请在设置中配置 ADB 路径。'));
     adbStatus.className = 'alert alert-danger';
-  }
-}
-
-// 检查 AAPT 状态
-function checkAaptStatus() {
-  const aaptStatus = document.getElementById('aapt-status');
-  showLoading(aaptStatus, '正在检查 AAPT 环境...');
-
-  const result = checkAaptInPath();
-
-  if (result.installed) {
-    aaptStatus.innerHTML = `<strong>AAPT 已安装!</strong> 版本: ${result.version}`;
-    aaptStatus.className = 'alert alert-success';
-  } else {
-    aaptStatus.innerHTML = `<strong>AAPT 未安装或未添加到环境变量!</strong> 请在设置中配置 AAPT 路径。`;
-    aaptStatus.className = 'alert alert-danger';
   }
 }
 
 module.exports = {
   loadConfig,
   saveConfig,
+  getCachedConfig,
+  getAdbPath,
   getAdbCommand,
-  getAaptCommand,
+  getAdbEnv,
+  getAdbExecOptions,
+  ADB_DEFAULT_TIMEOUT_MS,
+  ADB_MDNS_TIMEOUT_MS,
+  getDefaultScreenshotDir,
+  getScreenshotDir,
   checkAdbInPath,
-  checkAaptInPath,
   setPlaceholdersByPlatform,
-  checkAdbStatus,
-  checkAaptStatus
-}; 
+  checkAdbStatus
+};

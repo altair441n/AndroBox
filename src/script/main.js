@@ -2,9 +2,11 @@
 let services;
 
 // 页面加载后初始化功能
-document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('DOMContentLoaded', () => {
+  init().catch(error => console.error('初始化失败:', error));
+});
 
-function init() {
+async function init() {
   // 获取 services 对象
   services = window.services;
 
@@ -14,57 +16,84 @@ function init() {
   services.initTabs();
   // 更新标签页图标
   updateTabIcons();
-  // 加载环境变量 PATH
-  services.loadEnvPath();
-  // 初始化检查和加载
-  services.startDeviceMonitor();
-  services.setPlaceholdersByPlatform();
-  services.checkAdbStatus();
-  services.checkAaptStatus();
 
-  initPaths();
+  // loadConfig 先完成；loadEnvPath 与首屏并行；checkAdbStatus / startDeviceMonitor 等 pathReady
+  await services.loadConfig();
+  const pathReady = services.loadEnvPath().catch(error => {
+    console.error('加载 PATH 失败:', error);
+  });
+
+  services.setPlaceholdersByPlatform();
+  services.updateYadbStatus = updateYadbStatus;
+  services.refreshWirelessPanel = refreshWirelessPanel;
+
+  await initPaths();
   initDropZones();
   initInstallOptions();
   initIconObservers();
-
-  // 初始检查设备连接状态
-  const devices = services.getConnectedDevices();
-  if (devices.length === 0) {
-    // 没有设备连接时，隐藏设备信息，显示警告
-    document.getElementById('install-current-device').style.display = 'none';
-    document.getElementById('install-no-device').style.display = 'block';
-  } else {
-    // 有设备连接时，显示设备信息，隐藏警告
-    document.getElementById('install-current-device').style.display = 'block';
-    document.getElementById('install-no-device').style.display = 'none';
-  }
-
-  // 绑定所有事件监听器
+  initButtonBlur();
+  initPairModal();
+  initDeleteModal();
+  ensureWirelessListDelegation();
   bindEvents();
+  watchWirelessTab();
+
+  // 首帧后：pathReady → 设备监听、ADB 状态、设备列表、YADB
+  requestAnimationFrame(() => {
+    pathReady.finally(() => {
+      services.startDeviceMonitor();
+      services.checkAdbStatus();
+      services.refreshDeviceList();
+      updateYadbStatus();
+    });
+  });
 }
 
 // 初始化图标观察器（监听暗黑模式变化和标签页切换）
+let tabIconObserver = null;
+let tabIconClickHandler = null;
+
 function initIconObservers() {
-  // 监听暗黑模式变化
+  teardownIconObservers();
+
   const body = document.body;
-  const observer = new MutationObserver(mutations => {
+  tabIconObserver = new MutationObserver(mutations => {
     mutations.forEach(mutation => {
       if (mutation.attributeName === 'class') {
         updateTabIcons();
       }
     });
   });
-  observer.observe(body, {attributes: true});
+  tabIconObserver.observe(body, {attributes: true});
 
-  // 监听 Tab 切换事件
   const tabContainer = document.querySelector('.tab-buttons');
   if (tabContainer) {
-    tabContainer.addEventListener('click', (e) => {
+    tabIconClickHandler = (e) => {
       const button = e.target.closest('.tab-button');
       if (button) {
         setTimeout(updateTabIcons, 0);
       }
-    });
+    };
+    tabContainer.addEventListener('click', tabIconClickHandler);
+  }
+}
+
+function teardownIconObservers() {
+  if (tabIconObserver) {
+    tabIconObserver.disconnect();
+    tabIconObserver = null;
+  }
+  const tabContainer = document.querySelector('.tab-buttons');
+  if (tabContainer && tabIconClickHandler) {
+    tabContainer.removeEventListener('click', tabIconClickHandler);
+    tabIconClickHandler = null;
+  }
+}
+
+function teardownUiListeners() {
+  teardownIconObservers();
+  if (services && typeof services.teardownDarkMode === 'function') {
+    services.teardownDarkMode();
   }
 }
 
@@ -118,49 +147,567 @@ function initInstallOptions() {
   });
 }
 
-function initPaths() {
-  const config = services.loadConfig();
+async function initPaths() {
+  const config = await services.loadConfig();
   if (config.adbPath) {
     document.getElementById('adb-path').value = config.adbPath;
   }
-  if (config.aaptPath) {
-    document.getElementById('aapt-path').value = config.aaptPath;
+  document.getElementById('screenshot-dir').value = config.screenshotDir || services.getDefaultScreenshotDir();
+}
+
+function escapeHtml(value) {
+  return services.escapeHtml(value);
+}
+
+let yadbStatusSeq = 0;
+let lastYadbCheckedDeviceId = null;
+
+async function updateYadbStatus() {
+  const statusElement = document.getElementById('yadb-status');
+  const installButton = document.getElementById('install-yadb');
+  const removeButton = document.getElementById('remove-yadb');
+  const deviceId = services.getSelectedDeviceId();
+  const seq = ++yadbStatusSeq;
+
+  if (!deviceId) {
+    lastYadbCheckedDeviceId = null;
+    statusElement.textContent = '请先连接并选择一个设备。';
+    statusElement.className = 'alert alert-warning';
+    installButton.textContent = '安装';
+    installButton.disabled = true;
+    removeButton.disabled = true;
+    updateClipboardSyncUI({ready: false, reason: 'no-device'});
+    updateScreenshotOption();
+    return;
   }
+
+  // 换设备时才进入「正在检测」；同设备复检保持当前文案直到结果返回
+  const deviceChanged = deviceId !== lastYadbCheckedDeviceId;
+  if (deviceChanged) {
+    statusElement.textContent = '正在检测 YADB...';
+    statusElement.className = 'alert alert-warning';
+    updateClipboardSyncUI({ready: false, reason: 'checking'});
+  }
+
+  try {
+    const status = await services.checkYadb(deviceId);
+    if (seq !== yadbStatusSeq) return;
+    lastYadbCheckedDeviceId = deviceId;
+    if (!status.exists) {
+      statusElement.textContent = '当前设备未安装 YADB。';
+      statusElement.className = 'alert alert-warning';
+      installButton.textContent = '安装';
+      removeButton.disabled = true;
+      updateClipboardSyncUI({ready: false, reason: 'missing'});
+    } else if (status.outdated) {
+      statusElement.textContent = '设备上的 YADB 与插件不一致，点「更新」覆盖安装。';
+      statusElement.className = 'alert alert-warning';
+      installButton.textContent = '更新';
+      removeButton.disabled = false;
+      updateClipboardSyncUI({ready: false, reason: 'outdated'});
+    } else {
+      statusElement.textContent = `YADB 已安装：${status.path}`;
+      statusElement.className = 'alert alert-success';
+      installButton.textContent = '重装';
+      removeButton.disabled = false;
+      updateClipboardSyncUI({ready: true});
+    }
+    installButton.disabled = false;
+  } catch (error) {
+    if (seq !== yadbStatusSeq) return;
+    lastYadbCheckedDeviceId = deviceId;
+    statusElement.textContent = `YADB 检测失败：${error.details || error.message}`;
+    statusElement.className = 'alert alert-danger';
+    installButton.textContent = '安装';
+    installButton.disabled = false;
+    removeButton.disabled = true;
+    updateClipboardSyncUI({ready: false, reason: 'missing'});
+  }
+  updateScreenshotOption();
+}
+
+function updateClipboardSyncUI({ready, reason} = {}) {
+  const controls = document.getElementById('clipboard-sync-controls');
+  const hint = document.getElementById('clipboard-sync-hint');
+  if (!controls || !hint) return;
+
+  controls.hidden = !ready;
+  hint.hidden = ready;
+
+  if (ready) return;
+
+  const result = document.getElementById('phone-clipboard-result');
+  if (result) {
+    result.textContent = '';
+    result.removeAttribute('title');
+  }
+
+  if (reason === 'no-device') {
+    hint.textContent = '请先连接并选择一个设备，然后在设置页安装 YADB。';
+  } else if (reason === 'outdated') {
+    hint.textContent = '当前设备的 YADB 需要更新，请先到设置页更新后再使用剪贴板同步。';
+  } else if (reason === 'checking') {
+    hint.textContent = '正在检测 YADB...';
+  } else {
+    hint.textContent = '当前设备未安装 YADB，请先到设置页安装。';
+  }
+}
+
+function updateScreenshotOption() {
+  const option = document.getElementById('yadb-screenshot-option');
+  if (!option) return;
+  const sdk = services.getSelectedDeviceSdk();
+  option.style.display = (sdk !== null && sdk <= 30) ? '' : 'none';
+}
+
+let pairModalContext = null;
+let deleteModalContext = null;
+
+function isPairModalOpen() {
+  const modal = document.getElementById('wireless-pair-modal');
+  return modal && !modal.hidden;
+}
+
+function isDeleteModalOpen() {
+  const modal = document.getElementById('wireless-delete-modal');
+  return modal && !modal.hidden;
+}
+
+function isWirelessModalOpen() {
+  return isPairModalOpen() || isDeleteModalOpen();
+}
+
+function openPairModal(context) {
+  pairModalContext = context || {};
+  const modal = document.getElementById('wireless-pair-modal');
+  const input = document.getElementById('wireless-pair-code');
+  const confirm = document.getElementById('wireless-pair-confirm');
+  input.value = '';
+  confirm.disabled = true;
+  modal.hidden = false;
+  requestAnimationFrame(() => input.focus());
+}
+
+function closePairModal() {
+  const modal = document.getElementById('wireless-pair-modal');
+  if (modal) modal.hidden = true;
+  pairModalContext = null;
+  const input = document.getElementById('wireless-pair-code');
+  if (input) input.value = '';
+}
+
+function needsPairingDialog(error, mode) {
+  if (mode === 'adb-wifi') return false;
+  const text = `${error && error.details || ''} ${error && error.message || ''}`;
+  return /尚未配对|未授权|failed to connect|unable to connect|failed to authenticate|unauthorized/i.test(text);
+}
+
+function pairContextFromItem(item) {
+  return {
+    endpoint: item.dataset.endpoint,
+    serial: item.dataset.serial || null,
+    name: item.querySelector('strong') && item.querySelector('strong').textContent
+  };
+}
+
+function initPairModal() {
+  const modal = document.getElementById('wireless-pair-modal');
+  if (!modal) return;
+  const input = document.getElementById('wireless-pair-code');
+  const confirm = document.getElementById('wireless-pair-confirm');
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/\D/g, '').slice(0, 6);
+    confirm.disabled = !/^\d{6}$/.test(input.value);
+  });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !confirm.disabled) confirm.click();
+    if (event.key === 'Escape') closePairModal();
+  });
+  document.getElementById('wireless-pair-cancel').addEventListener('click', closePairModal);
+  modal.querySelector('[data-pair-dismiss]').addEventListener('click', closePairModal);
+  confirm.addEventListener('click', () => {
+    if (!pairModalContext || !/^\d{6}$/.test(input.value)) return;
+    runBusy(confirm, async () => {
+      try {
+        const result = await services.pairWirelessWithCode(
+          input.value,
+          pairModalContext.endpoint,
+          pairModalContext.serial
+        );
+        closePairModal();
+        services.showToast(`已连接 ${result.endpoint}`);
+        services.refreshDeviceList(result.endpoint);
+        refreshWirelessPanel({discover: true});
+      } catch (error) {
+        services.showToast(`配对失败: ${error.details || error.message}`);
+      }
+    });
+  });
+}
+
+function deleteModalCopy(item) {
+  const name = (item.querySelector('strong') && item.querySelector('strong').textContent) || item.dataset.endpoint;
+  const kind = item.dataset.mode === 'adb-wifi' ? 'ADB Wi-Fi' : '无线调试';
+  const connected = item.classList.contains('wireless-state-connected');
+  const disconnectHint = connected ? '将先断开这一路连接，再从列表中移除。' : '将从列表中移除。';
+  const extra = item.dataset.mode === 'adb-wifi'
+    ? '之后需要 USB 连上再点启用。'
+    : '不会取消手机上的配对，之后扫描到仍可再连。';
+  return {
+    title: `删除${kind}`,
+    message: `${disconnectHint}${extra}设备：${name}`
+  };
+}
+
+function openDeleteModal(item) {
+  if (!item) return;
+  deleteModalContext = {
+    key: item.dataset.key,
+    adbId: item.dataset.adbId || '',
+    endpoint: item.dataset.endpoint || '',
+    serial: item.dataset.serial || '',
+    mode: item.dataset.mode || ''
+  };
+  const copy = deleteModalCopy(item);
+  document.getElementById('wireless-delete-title').textContent = copy.title;
+  document.getElementById('wireless-delete-message').textContent = copy.message;
+  document.getElementById('wireless-delete-modal').hidden = false;
+  requestAnimationFrame(() => {
+    const cancelBtn = document.getElementById('wireless-delete-cancel');
+    if (cancelBtn) cancelBtn.focus();
+  });
+}
+
+function closeDeleteModal() {
+  const modal = document.getElementById('wireless-delete-modal');
+  if (modal) modal.hidden = true;
+  deleteModalContext = null;
+}
+
+async function deleteWirelessDevice(context) {
+  await services.disconnectWirelessDevice(context.adbId || context.endpoint, {
+    adbId: context.adbId || '',
+    endpoint: context.endpoint || '',
+    serial: context.serial || '',
+    mode: context.mode || ''
+  });
+  await services.forgetWirelessDevice(context.key);
+  await services.refreshDeviceList();
+}
+
+function initDeleteModal() {
+  const modal = document.getElementById('wireless-delete-modal');
+  if (!modal) return;
+  const confirm = document.getElementById('wireless-delete-confirm');
+  document.getElementById('wireless-delete-cancel').addEventListener('click', closeDeleteModal);
+  modal.querySelector('[data-delete-dismiss]').addEventListener('click', closeDeleteModal);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && isDeleteModalOpen()) closeDeleteModal();
+  });
+  confirm.addEventListener('click', () => {
+    if (!deleteModalContext) return;
+    const context = deleteModalContext;
+    runBusy(confirm, async () => {
+      try {
+        await deleteWirelessDevice(context);
+        closeDeleteModal();
+        services.showToast('已删除');
+      } catch (error) {
+        services.showToast(`删除失败: ${error.details || error.message}`);
+      } finally {
+        await refreshWirelessPanel({discover: true});
+      }
+    });
+  });
+}
+
+function renderWirelessDevice(device) {
+  const tags = [];
+  tags.push(device.remembered ? '历史设备' : '扫描发现');
+  tags.push(device.mode === 'adb-wifi' ? 'ADB Wi-Fi' : '无线调试');
+
+  const actions = [];
+  if (device.state === 'connected') {
+    actions.push('<button class="btn btn-primary wireless-item-disconnect">断开</button>');
+  } else {
+    actions.push('<button class="btn btn-primary wireless-item-connect">连接</button>');
+  }
+  if (device.remembered) {
+    actions.push('<button class="btn btn-danger wireless-item-delete">删除</button>');
+  }
+
+  const endpointText = escapeHtml(device.displayId || device.endpoint);
+
+  return `
+    <div class="remembered-device wireless-state-${device.state}"
+         data-key="${escapeHtml(device.key)}"
+         data-endpoint="${escapeHtml(device.endpoint)}"
+         data-adb-id="${escapeHtml(device.adbId || device.endpoint)}"
+         data-serial="${escapeHtml(device.serial || '')}"
+         data-mode="${escapeHtml(device.mode || 'wireless-debug')}">
+      <div class="remembered-device-meta">
+        <div class="wireless-device-header">
+          <strong>${escapeHtml(device.title)}</strong>
+          <span class="wireless-device-tag">${escapeHtml(tags.join(' · '))}</span>
+        </div>
+        <small title="${endpointText}">${endpointText}</small>
+      </div>
+      <div class="remembered-device-actions">${actions.join('')}</div>
+    </div>
+  `;
+}
+
+async function refreshWirelessDeviceList(options = {}) {
+  const container = document.getElementById('wireless-device-list');
+  const discover = options.discover !== false;
+  const {available, items} = await services.getWirelessDeviceList({discover});
+  const fingerprint = buildWirelessListFingerprint(items, available);
+
+  if (!discover && fingerprint === lastWirelessListFingerprint && container.dataset.bound === '1') {
+    return;
+  }
+  lastWirelessListFingerprint = fingerprint;
+
+  if (items.length === 0) {
+    container.innerHTML = available
+      ? '<div class="alert alert-warning">未发现无线调试设备。Android 11 及以上请打开无线调试；更早的系统请用下方 ADB Wi-Fi。</div>'
+      : '<div class="alert alert-warning">当前 ADB 版本不支持扫描，请用下方 ADB Wi-Fi。</div>';
+    container.dataset.bound = '1';
+    return;
+  }
+
+  container.innerHTML = items.map(renderWirelessDevice).join('');
+  container.dataset.bound = '1';
+}
+
+function buildWirelessListFingerprint(items, available) {
+  return `${available ? 1 : 0}|` + items.map(item => [
+    item.key,
+    item.endpoint,
+    item.adbId || '',
+    item.serial || '',
+    item.mode || '',
+    item.state,
+    item.remembered ? 1 : 0,
+    item.title || '',
+    item.displayId || ''
+  ].join('~')).join('|');
+}
+
+function ensureWirelessListDelegation() {
+  const container = document.getElementById('wireless-device-list');
+  if (!container || container.dataset.delegated === '1') return;
+  container.dataset.delegated = '1';
+
+  container.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const item = button.closest('.remembered-device');
+    if (!item) return;
+
+    if (button.classList.contains('wireless-item-connect')) {
+      const endpoint = item.dataset.endpoint;
+      runBusy(button, async () => {
+        try {
+          await services.connectWirelessDevice(endpoint, {
+            mode: item.dataset.mode,
+            serial: item.dataset.serial || null,
+            name: item.querySelector('strong') && item.querySelector('strong').textContent
+          });
+          services.showToast(`已连接 ${endpoint}`);
+          services.refreshDeviceList(endpoint);
+        } catch (error) {
+          if (needsPairingDialog(error, item.dataset.mode)) {
+            openPairModal(pairContextFromItem(item));
+          } else {
+            services.showToast(`连接失败: ${error.details || error.message}`);
+          }
+        } finally {
+          refreshWirelessPanel({discover: true});
+        }
+      });
+      return;
+    }
+
+    if (button.classList.contains('wireless-item-disconnect')) {
+      runBusy(button, async () => {
+        try {
+          await services.disconnectWirelessDevice(item.dataset.adbId || item.dataset.endpoint, {
+            adbId: item.dataset.adbId || '',
+            endpoint: item.dataset.endpoint || '',
+            serial: item.dataset.serial || '',
+            mode: item.dataset.mode || ''
+          });
+          services.showToast('已断开');
+          services.refreshDeviceList();
+        } catch (error) {
+          services.showToast(`断开失败: ${error.details || error.message}`);
+        } finally {
+          refreshWirelessPanel({discover: true});
+        }
+      });
+      return;
+    }
+
+    if (button.classList.contains('wireless-item-delete')) {
+      openDeleteModal(item);
+    }
+  });
+}
+
+// Bootstrap :focus 光晕会留在点过的按钮上；click/mouseup 时 blur
+function initButtonBlur() {
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (button) button.blur();
+  });
+  document.addEventListener('mouseup', () => {
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.tagName === 'BUTTON') {
+      activeEl.blur();
+    }
+  });
+}
+
+function runBusy(button, task) {
+  return services.runBusy(button, task);
+}
+
+function bindExecutablePicker(buttonId, inputId, title) {
+  document.getElementById(buttonId).addEventListener('click', () => {
+    const input = document.getElementById(inputId);
+    // Windows 上可执行文件带 .exe，其余平台没有后缀，只能放开全部类型
+    const filters = services.getPlatform() === 'win32'
+      ? [{name: '可执行文件', extensions: ['exe']}, {name: '全部文件', extensions: ['*']}]
+      : [{name: '全部文件', extensions: ['*']}];
+    const result = utools.showOpenDialog({
+      title,
+      defaultPath: input.value || undefined,
+      filters,
+      properties: ['openFile', 'showHiddenFiles']
+    });
+    if (result && result[0]) {
+      input.value = result[0];
+    }
+  });
+}
+
+function refreshWirelessPanel(options = {}) {
+  ensureWirelessListDelegation();
+  return refreshWirelessDeviceList(options).catch(error => {
+    services.showToast(`无线设备状态刷新失败: ${error.details || error.message}`);
+  });
+}
+
+const WIRELESS_POLL_MS = 5000;
+let wirelessPollTimer = null;
+let pluginVisible = true;
+let lastWirelessListFingerprint = '';
+
+function isWirelessTabActive() {
+  return document.getElementById('wireless').classList.contains('active');
+}
+
+function isWirelessVisible() {
+  return pluginVisible && !document.hidden && isWirelessTabActive();
+}
+
+function startWirelessPolling() {
+  stopWirelessPolling();
+  if (!isWirelessVisible()) return;
+  // 进入 Tab 先扫一次；之后轮询只跟 ADB 会话，避免频繁 mdns
+  refreshWirelessPanel({discover: true});
+  wirelessPollTimer = setInterval(() => {
+    if (!isWirelessVisible()) {
+      stopWirelessPolling();
+      return;
+    }
+    if (document.querySelector('#wireless .is-busy')) return;
+    if (isWirelessModalOpen()) return;
+    refreshWirelessPanel({discover: false});
+  }, WIRELESS_POLL_MS);
+}
+
+function stopWirelessPolling() {
+  if (!wirelessPollTimer) return;
+  clearInterval(wirelessPollTimer);
+  wirelessPollTimer = null;
+}
+
+function watchWirelessTab() {
+  document.querySelectorAll('.tab-button').forEach(button => {
+    button.addEventListener('click', () => {
+      if (button.getAttribute('data-tab') === 'wireless') startWirelessPolling();
+      else stopWirelessPolling();
+    });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopWirelessPolling();
+    else startWirelessPolling();
+  });
+  if (typeof utools.onPluginOut === 'function') {
+    utools.onPluginOut(() => {
+      pluginVisible = false;
+      stopWirelessPolling();
+      teardownUiListeners();
+      if (services && typeof services.stopDeviceMonitor === 'function') {
+        services.stopDeviceMonitor();
+      }
+    });
+  }
+  if (isWirelessVisible()) startWirelessPolling();
+}
+
+function saveScreenshot(resultId, task) {
+  const result = document.getElementById(resultId);
+  return task().then(localPath => {
+    result.textContent = `已保存：${String(localPath).split(/[\\/]/).pop()}`;
+    result.title = localPath;
+  }).catch(error => {
+    result.textContent = '';
+    result.removeAttribute('title');
+    services.showToast(`截图失败: ${error.details || error.message}`);
+  });
 }
 
 // 初始化文件拖放功能
 function initDropZones() {
-  // 安装 APK 拖放区
   services.initDropZone('install-drop-zone', (apkPath) => {
-    // 显示选择的文件
-    const filename = apkPath.split(/[\\/]/).pop();
+    prepareSelectedApk('install', apkPath);
+    services.installApk(apkPath, document.getElementById('reinstall-apk-btn') || document.getElementById('select-install-apk'));
+  });
+
+  services.initDropZone('analyze-drop-zone', (apkPath) => {
+    prepareSelectedApk('analyze', apkPath);
+    services.analyzeApk(apkPath, document.getElementById('reanalyze-apk-btn') || document.getElementById('select-analyze-apk'));
+  });
+}
+
+function prepareSelectedApk(kind, apkPath) {
+  const filename = apkPath.split(/[\\/]/).pop();
+  if (kind === 'install') {
     document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
-    // 使"重新安装"按钮可用并显示，并记录当前文件
     const reinstallBtn = document.getElementById('reinstall-apk-btn');
     if (reinstallBtn) {
       reinstallBtn.disabled = false;
       reinstallBtn.dataset.apkPath = apkPath;
       reinstallBtn.style.display = '';
     }
-    // 安装 APK
-    services.installApk(apkPath);
-  }, services);
+    return;
+  }
+  document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
+  const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
+  if (reanalyzeBtn) {
+    reanalyzeBtn.disabled = false;
+    reanalyzeBtn.dataset.apkPath = apkPath;
+    reanalyzeBtn.style.display = '';
+  }
+}
 
-  // 分析 APK 拖放区
-  services.initDropZone('analyze-drop-zone', (apkPath) => {
-    // 显示选择的文件
-    const filename = apkPath.split(/[\\/]/).pop();
-    document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
-    // 使"重新分析"按钮可用并显示，并记录当前文件
-    const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
-    if (reanalyzeBtn) {
-      reanalyzeBtn.disabled = false;
-      reanalyzeBtn.dataset.apkPath = apkPath;
-      reanalyzeBtn.style.display = '';
-    }
-    // 分析 APK
-    services.analyzeApk(apkPath);
-  }, services);
+function enterInstallApk(apkPath) {
+  services.switchToTab('install-apk');
+  prepareSelectedApk('install', apkPath);
+  services.installApk(apkPath, document.getElementById('select-install-apk'));
 }
 
 function bindEvents() {
@@ -174,18 +721,8 @@ function bindEvents() {
 
     if (result && result.length > 0) {
       const apkPath = result[0];
-      // 显示选择的文件
-      const filename = apkPath.split(/[\\/]/).pop();
-      document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
-      // 使"重新安装"按钮可用并显示，并记录当前文件
-      const reinstallBtn = document.getElementById('reinstall-apk-btn');
-      if (reinstallBtn) {
-        reinstallBtn.disabled = false;
-        reinstallBtn.dataset.apkPath = apkPath;
-        reinstallBtn.style.display = '';
-      }
-      // 安装 APK
-      services.installApk(apkPath);
+      prepareSelectedApk('install', apkPath);
+      services.installApk(apkPath, document.getElementById('select-install-apk'));
     }
   });
 
@@ -193,7 +730,7 @@ function bindEvents() {
   document.getElementById('reinstall-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.installApk(apkPath);
+    services.installApk(apkPath, this);
   });
 
   // 处理分析 APK 文件选择
@@ -206,18 +743,8 @@ function bindEvents() {
 
     if (result && result.length > 0) {
       const apkPath = result[0];
-      // 显示选择的文件
-      const filename = apkPath.split(/[\\/]/).pop();
-      document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
-      // 使"重新分析"按钮可用并显示，并记录当前文件
-      const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
-      if (reanalyzeBtn) {
-        reanalyzeBtn.disabled = false;
-        reanalyzeBtn.dataset.apkPath = apkPath;
-        reanalyzeBtn.style.display = '';
-      }
-      // 分析 APK
-      services.analyzeApk(apkPath);
+      prepareSelectedApk('analyze', apkPath);
+      services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'));
     }
   });
 
@@ -225,91 +752,172 @@ function bindEvents() {
   document.getElementById('reanalyze-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.analyzeApk(apkPath);
+    services.analyzeApk(apkPath, this);
+  });
+
+  document.getElementById('send-to-phone').addEventListener('click', function () {
+    const input = document.getElementById('phone-clipboard-text');
+    const text = input.value.trim();
+    if (!text) {
+      services.showToast('请输入要发送的文字');
+      input.focus();
+      return;
+    }
+    runBusy(this, async () => {
+      if (await services.writeToClipboard(text)) input.value = '';
+    });
+  });
+
+  document.getElementById('send-and-paste').addEventListener('click', function () {
+    const input = document.getElementById('phone-clipboard-text');
+    const text = input.value.trim();
+    if (!text) {
+      services.showToast('请输入要发送的文字');
+      input.focus();
+      return;
+    }
+    runBusy(this, async () => {
+      if (await services.sendAndPaste(text)) input.value = '';
+    });
+  });
+
+  document.getElementById('copy-from-phone').addEventListener('click', function () {
+    const result = document.getElementById('phone-clipboard-result');
+    runBusy(this, async () => {
+      const content = await services.readFromClipboard();
+      if (!content) {
+        result.textContent = '';
+        result.removeAttribute('title');
+        return;
+      }
+      // 换行会撑破单行布局，先压成空格；超长的靠 CSS 省略，完整内容留在 title 里
+      const preview = content.replace(/\s+/g, ' ').trim();
+      result.textContent = `已复制：${preview}`;
+      result.title = content;
+    });
+  });
+
+  document.getElementById('scan-wireless-devices').addEventListener('click', function () {
+    runBusy(this, () => refreshWirelessPanel({discover: true}));
+  });
+
+  document.getElementById('adb-screenshot').addEventListener('click', function () {
+    runBusy(this, () => saveScreenshot('adb-screenshot-result', () => services.screenshotAdbToConfiguredDir()));
+  });
+
+  document.getElementById('yadb-screenshot').addEventListener('click', function () {
+    runBusy(this, () => saveScreenshot('yadb-screenshot-result', () => services.screenshotToConfiguredDir()));
+  });
+
+  document.getElementById('enable-adb-wifi').addEventListener('click', function () {
+    runBusy(this, async () => {
+      try {
+        const result = await services.enableAdbWifi();
+        services.showToast(`已连接 ${result.endpoint}`);
+        services.refreshDeviceList(result.endpoint);
+        refreshWirelessPanel({discover: true});
+      } catch (error) {
+        services.showToast(`ADB Wi-Fi 连接失败: ${error.details || error.message}`);
+      }
+    });
+  });
+
+  document.getElementById('select-screenshot-dir').addEventListener('click', () => {
+    const result = utools.showOpenDialog({
+      title: '选择截图保存目录',
+      defaultPath: document.getElementById('screenshot-dir').value,
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (result && result[0]) {
+      document.getElementById('screenshot-dir').value = result[0];
+    }
+  });
+
+  bindExecutablePicker('select-adb-path', 'adb-path', '选择 ADB 可执行文件');
+
+  document.getElementById('install-yadb').addEventListener('click', function () {
+    const action = this.textContent.trim() || '安装';
+    runBusy(this, async () => {
+      try {
+        await services.pushYadb();
+        services.showToast(`${action}成功`);
+      } catch (error) {
+        services.showToast(`${action}失败: ${error.details || error.message}`);
+      }
+    }).then(() => updateYadbStatus());
+  });
+
+  document.getElementById('remove-yadb').addEventListener('click', function () {
+    runBusy(this, async () => {
+      try {
+        await services.removeYadb();
+        services.showToast('已卸载');
+      } catch (error) {
+        services.showToast(`卸载失败: ${error.details || error.message}`);
+      }
+    }).then(() => updateYadbStatus());
   });
 
   // 保存设置
   document.getElementById('save-settings').addEventListener('click', function () {
-    try {
-      const adbPath = document.getElementById('adb-path').value.trim();
-      const aaptPath = document.getElementById('aapt-path').value.trim();
+    runBusy(this, async () => {
+      try {
+        const adbPath = document.getElementById('adb-path').value.trim();
+        const screenshotDir = document.getElementById('screenshot-dir').value.trim();
 
-      // 保存设置到本地文件
-      const config = services.loadConfig();
-      config.adbPath = adbPath;
-      config.aaptPath = aaptPath;
+        const config = await services.loadConfig();
+        config.adbPath = adbPath;
+        config.screenshotDir = screenshotDir || services.getDefaultScreenshotDir();
 
-      services.saveConfig(config);
-      services.showToast('设置已保存');
-
-      // 重新检查状态
-      services.checkAdbStatus();
-      services.checkAaptStatus();
-    } catch (error) {
-      console.error('保存设置出错:', error);
-      services.showToast('保存设置失败');
-    }
+        await services.saveConfig(config);
+        services.showToast('设置已保存');
+        await services.checkAdbStatus();
+      } catch (error) {
+        console.error('保存设置出错:', error);
+        services.showToast('保存设置失败');
+      }
+    });
   });
 
   // 刷新设备按钮
   document.getElementById('refresh-devices').addEventListener('click', function () {
-    services.refreshDeviceList();
-    services.showToast('设备列表已刷新');
+    runBusy(this, async () => {
+      await services.refreshDeviceList();
+      await refreshWirelessPanel({discover: true});
+      await updateYadbStatus();
+      services.showToast('设备列表已刷新');
+    });
   });
 
   // 监听插件进入事件
   utools.onPluginEnter(({code, type, payload}) => {
+    pluginVisible = true;
+    if (typeof services.startDeviceMonitor === 'function') {
+      services.startDeviceMonitor();
+    }
+    // 重新进入时补回可能在 onPluginOut 拆掉的监听
+    services.initDarkMode();
+    initIconObservers();
+    if (isWirelessTabActive()) startWirelessPolling();
+    services.applyDarkMode();
     if (code === 'install_apk' && type === 'files') {
-      // 切换到安装 APK 标签页
-      services.switchToTab('install-apk');
-
-      // 获取 APK 文件路径
-      const apkPath = payload[0].path;
-
-      // 显示选择的文件
-      const filename = apkPath.split(/[\\/]/).pop();
-      document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
-
-      // 使"重新安装"按钮可用并显示，并记录当前文件
-      const reinstallBtn = document.getElementById('reinstall-apk-btn');
-      if (reinstallBtn) {
-        reinstallBtn.disabled = false;
-        reinstallBtn.dataset.apkPath = apkPath;
-        reinstallBtn.style.display = '';
-      }
-
-      // 安装 APK
-      services.installApk(apkPath);
+      enterInstallApk(payload[0].path);
     } else if (code === 'analyze_apk' && type === 'files') {
-      // 切换到分析 APK 标签页
       services.switchToTab('analyze-apk');
-
-      // 获取 APK 文件路径
       const apkPath = payload[0].path;
-
-      // 显示选择的文件
-      const filename = apkPath.split(/[\\/]/).pop();
-      document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
-
-      // 使"重新分析"按钮可用并显示，并记录当前文件
-      const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
-      if (reanalyzeBtn) {
-        reanalyzeBtn.disabled = false;
-        reanalyzeBtn.dataset.apkPath = apkPath;
-        reanalyzeBtn.style.display = '';
-      }
-
-      // 分析 APK
-      services.analyzeApk(apkPath);
-    } else if (code === 'input_text' && type === 'over') {
-     // 输入文本
-     services.inputText(payload);
-   } else if (code === 'write_to_clipboard' && type === 'over') {
-     // 写入剪贴板
-     services.writeToClipboard(payload);
-   } else if (code === 'read_from_clipboard') {
-     // 读取剪贴板
-     services.readFromClipboard();
-   }
+      prepareSelectedApk('analyze', apkPath);
+      services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'));
+    } else if (code === 'send_to_phone' && type === 'over') {
+      services.writeToClipboard(payload);
+    } else if (code === 'send_and_paste' && type === 'over') {
+      services.sendAndPaste(payload);
+    } else if (code === 'copy_from_phone') {
+      services.readFromClipboard();
+    } else if (code === 'screenshot_and_save') {
+      services.switchToTab('phone-tools');
+      services.screenshotAdbToConfiguredDir().catch(error => {
+        services.showToast(`截图失败: ${error.details || error.message}`);
+      });
+    }
   });
 }

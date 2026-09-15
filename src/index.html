@@ -19,6 +19,14 @@
         <img src="res/img/file-info-line-light.svg" class="tab-icon" data-icon-name="file-info" alt="analyze">
         <span>分析 APK</span>
       </button>
+      <button class="tab-button" data-tab="phone-tools">
+        <img src="res/img/smartphone-line-light.svg" class="tab-icon" data-icon-name="smartphone" alt="phone-tools">
+        <span>手机工具</span>
+      </button>
+      <button class="tab-button" data-tab="wireless">
+        <img src="res/img/wireless-line-light.svg" class="tab-icon" data-icon-name="wireless" alt="wireless">
+        <span>无线连接</span>
+      </button>
       <button class="tab-button" data-tab="devices">
         <img src="res/img/device-line-light.svg" class="tab-icon" data-icon-name="device" alt="devices">
         <span>设备信息</span>
@@ -141,6 +149,10 @@
               <td id="apk-target-sdk"></td>
             </tr>
             <tr>
+              <td>CPU 架构</td>
+              <td id="apk-abis"></td>
+            </tr>
+            <tr>
               <td>文件大小</td>
               <td id="apk-size"></td>
             </tr>
@@ -174,6 +186,68 @@
       </div>
     </div>
 
+    <!-- 手机工具 -->
+    <div id="phone-tools" class="tab-content">
+      <div class="card">
+        <h3>剪贴板同步</h3>
+        <p>在电脑和手机之间互传文字，由设置页安装的 YADB 读写手机剪贴板。「发送并粘贴」会在写入剪贴板后向手机当前的输入框注入一次粘贴。</p>
+        <div id="clipboard-sync-hint" class="alert alert-warning">请先连接并选择一个设备，然后在设置页安装 YADB。</div>
+        <div id="clipboard-sync-controls" hidden>
+          <div class="form-group">
+            <div class="path-picker">
+              <input type="text" id="phone-clipboard-text" placeholder="输入要发送到手机剪贴板的文字">
+              <button id="send-to-phone" class="btn btn-primary">发送到手机</button>
+              <button id="send-and-paste" class="btn btn-primary">发送并粘贴</button>
+            </div>
+          </div>
+          <div class="action-row">
+            <button id="copy-from-phone" class="btn btn-success">从手机复制</button>
+            <span id="phone-clipboard-result" class="clipboard-result"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>截图并保存</h3>
+        <p>图片保存到设置页配置的目录。</p>
+        <div class="action-row">
+          <button id="adb-screenshot" class="btn btn-primary">截图并保存</button>
+          <span id="adb-screenshot-result" class="clipboard-result"></span>
+        </div>
+        <div id="yadb-screenshot-option" style="display: none; margin-top: 16px;">
+          <p>YADB 可以截取开启了防截屏的页面，适用于 Android 11 及更早的系统。</p>
+          <div class="action-row">
+            <button id="yadb-screenshot" class="btn btn-success">YADB 截图</button>
+            <span id="yadb-screenshot-result" class="clipboard-result"></span>
+          </div>
+          <small class="form-text text-muted">需要先在设置页安装 YADB。</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- 无线连接 -->
+    <div id="wireless" class="tab-content">
+      <div class="card">
+        <div class="section-header">
+          <h3>无线设备</h3>
+          <button id="scan-wireless-devices" class="btn btn-primary" type="button">扫描</button>
+        </div>
+        <p>点连接即可。若尚未配对，会弹出配对码窗口，请在手机上打开配对码页面再填六位码。扫描不到时，请在手机上关闭再打开无线调试。</p>
+        <div id="wireless-device-list" class="remembered-devices">
+          <div class="alert alert-warning">正在扫描...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>ADB Wi-Fi</h3>
+        <p>Android 10 及更早没有无线调试，扫描也找不到。第一次请 USB 连上后点启用；之后会出现在上方历史里，点连接即可。从列表删除后不会再出现，需要重新 USB 启用。</p>
+        <div class="action-row">
+          <button id="enable-adb-wifi" class="btn btn-primary">启用并连接</button>
+        </div>
+      </div>
+
+    </div>
+
     <!-- 设备信息 -->
     <div id="devices" class="tab-content">
       <div class="card">
@@ -196,7 +270,10 @@
           <label for="adb-path">
             ADB 路径：
           </label>
-          <input type="text" id="adb-path" placeholder="请输入 ADB 可执行文件的路径">
+          <div class="path-picker">
+            <input type="text" id="adb-path" placeholder="请输入 ADB 可执行文件的路径">
+            <button id="select-adb-path" class="btn btn-primary" type="button">选择文件</button>
+          </div>
         </div>
 
         <div id="adb-status" class="alert alert-warning">
@@ -204,20 +281,51 @@
         </div>
 
         <div class="form-group" style="margin-top: 30px;">
-          <label for="aapt-path">
-            AAPT 路径：
-          </label>
-          <input type="text" id="aapt-path" placeholder="请输入 AAPT 可执行文件的路径">
+          <label for="screenshot-dir">截图保存目录：</label>
+          <div class="path-picker">
+            <input type="text" id="screenshot-dir" placeholder="默认使用当前用户的 Downloads 目录">
+            <button id="select-screenshot-dir" class="btn btn-primary" type="button">选择目录</button>
+          </div>
         </div>
 
-        <div id="aapt-status" class="alert alert-warning">
-          正在检查 AAPT 环境...
+        <div class="form-group" style="margin-top: 30px;">
+          <label>YADB：</label>
+          <div id="yadb-status" class="alert alert-warning">请先连接并选择一个设备</div>
+          <div class="action-row">
+            <button id="install-yadb" class="btn btn-primary" type="button">安装</button>
+            <button id="remove-yadb" class="btn btn-danger" type="button">卸载</button>
+          </div>
         </div>
 
-        <div style="text-align: center;">
-          <button id="save-settings" class="btn btn-primary" style="display: inline-block; width: auto; min-width: 120px;">保存设置</button>
+        <div class="settings-save-row">
+          <button id="save-settings" class="btn btn-primary" type="button">保存设置</button>
         </div>
       </div>
+    </div>
+  </div>
+</div>
+
+<div id="wireless-pair-modal" class="app-modal" hidden>
+  <div class="app-modal-backdrop" data-pair-dismiss></div>
+  <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="wireless-pair-title">
+    <h3 id="wireless-pair-title">输入配对码</h3>
+    <p>请在手机上打开「使用配对码配对设备」，把六位码填在下面。关闭窗口即可取消。</p>
+    <input id="wireless-pair-code" class="wireless-pair-code" type="text" inputmode="numeric" maxlength="6" placeholder="六位配对码" autocomplete="off">
+    <div class="app-modal-actions">
+      <button type="button" class="btn app-modal-cancel" id="wireless-pair-cancel">取消</button>
+      <button type="button" class="btn btn-primary" id="wireless-pair-confirm" disabled>配对</button>
+    </div>
+  </div>
+</div>
+
+<div id="wireless-delete-modal" class="app-modal" hidden>
+  <div class="app-modal-backdrop" data-delete-dismiss></div>
+  <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="wireless-delete-title">
+    <h3 id="wireless-delete-title">删除设备</h3>
+    <p id="wireless-delete-message">删除后会断开这一路连接，并从列表中移除。不会取消手机上的配对。</p>
+    <div class="app-modal-actions">
+      <button type="button" class="btn app-modal-cancel" id="wireless-delete-cancel">取消</button>
+      <button type="button" class="btn btn-danger" id="wireless-delete-confirm">删除</button>
     </div>
   </div>
 </div>

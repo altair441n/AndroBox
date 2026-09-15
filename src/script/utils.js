@@ -1,24 +1,42 @@
 const process = require('process');
-const {execSync} = require('child_process');
+const {execFile} = require('child_process');
+const {promisify} = require('util');
+const execFileAsync = promisify(execFile);
 const os = require('os');
+const path = require('path');
+const fsp = require('fs').promises;
+const unzipper = require('unzipper');
 
-// 检查是否为深色模式
-function initDarkMode() {
-  // 使用 Web 原生 API 检测深色模式
-  if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+function isDarkMode() {
+  if (typeof utools !== 'undefined' && typeof utools.isDarkColors === 'function') {
+    return utools.isDarkColors();
+  }
+  return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
+
+function applyDarkMode() {
+  if (isDarkMode()) {
     document.body.classList.add('dark-mode');
   } else {
     document.body.classList.remove('dark-mode');
   }
+}
 
-  // 监听系统主题变化
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-    if (e.matches) {
-      document.body.classList.add('dark-mode');
-    } else {
-      document.body.classList.remove('dark-mode');
-    }
-  });
+let darkModeMediaQuery = null;
+
+function initDarkMode() {
+  teardownDarkMode();
+  applyDarkMode();
+  if (!window.matchMedia) return;
+  darkModeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  darkModeMediaQuery.addEventListener('change', applyDarkMode);
+}
+
+function teardownDarkMode() {
+  if (darkModeMediaQuery) {
+    darkModeMediaQuery.removeEventListener('change', applyDarkMode);
+    darkModeMediaQuery = null;
+  }
 }
 
 // 标签页切换
@@ -37,32 +55,40 @@ function initTabs() {
   });
 }
 
-// 显示加载提示
+// 显示加载提示（挂在容器上，避免全局 #loading 互相踩）
 function showLoading(container, message = '正在加载...') {
+  if (!container) return null;
+  removeLoading(container);
   const loadingDiv = document.createElement('div');
-  loadingDiv.id = 'loading';
-  loadingDiv.innerHTML = `<div class="loading"></div> ${message}`;
-  loadingDiv.className = 'alert alert-warning loading-active';
+  loadingDiv.className = 'alert alert-warning loading-active js-loading';
+  const spinner = document.createElement('div');
+  spinner.className = 'loading';
+  loadingDiv.appendChild(spinner);
+  loadingDiv.appendChild(document.createTextNode(` ${message}`));
   container.appendChild(loadingDiv);
   return loadingDiv;
 }
 
-// 移除加载提示
-function removeLoading() {
-  const loadingDiv = document.getElementById('loading');
-  if (loadingDiv) {
-    loadingDiv.remove();
+// 移除加载提示；传 container 只清该容器，否则清全部
+function removeLoading(container) {
+  const root = container || document;
+  root.querySelectorAll('.js-loading').forEach(el => el.remove());
+  if (!container) {
+    const legacy = document.getElementById('loading');
+    if (legacy) legacy.remove();
   }
 }
 
 // 显示错误信息
 function showError(container, message, duration = 3000) {
   const errorDiv = document.createElement('div');
-  errorDiv.innerHTML = `<strong>错误: </strong>${message}`;
   errorDiv.className = 'alert alert-danger';
+  const strong = document.createElement('strong');
+  strong.textContent = '错误: ';
+  errorDiv.appendChild(strong);
+  errorDiv.appendChild(document.createTextNode(String(message || '')));
   container.appendChild(errorDiv);
 
-  // 如果 duration 大于 0，则设置自动移除
   if (duration > 0) {
     setTimeout(() => {
       errorDiv.remove();
@@ -70,6 +96,42 @@ function showError(container, message, duration = 3000) {
   }
 
   return errorDiv;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+async function pathExists(filePath) {
+  try {
+    await fsp.access(filePath);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function collectFiles(dir, predicate) {
+  const results = [];
+  const entries = await fsp.readdir(dir, {withFileTypes: true});
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...await collectFiles(fullPath, predicate));
+    } else if (predicate(entry.name, fullPath)) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+function collectApkFiles(dir) {
+  return collectFiles(dir, name => name.toLowerCase().endsWith('.apk'));
 }
 
 // 显示 Toast 消息
@@ -88,8 +150,13 @@ function showToast(message, duration = 1500) {
 }
 
 // 格式化哈希值
+// 取不到指纹时这里放的是说明文案，只对真正的十六进制做格式化
+function isHexDigest(value) {
+  return typeof value === 'string' && /^[0-9a-f:]+$/i.test(value) && value.replace(/:/g, '').length % 2 === 0;
+}
+
 function formatHash(hash) {
-  if (!hash || hash === '未知' || hash === '获取失败') return hash;
+  if (!isHexDigest(hash)) return hash;
   // 移除所有冒号
   const cleanHash = hash.replace(/:/g, '');
   // 每两个字符添加一个冒号
@@ -100,14 +167,13 @@ function formatHash(hash) {
 function toggleSignatureFormat(elementId) {
   const element = document.getElementById(elementId);
   const text = element.textContent;
-  if (text && text !== '未知' && text !== '获取失败') {
-    if (text.includes(':')) {
-      // 移除冒号
-      element.textContent = text.replace(/:/g, '').toLowerCase();
-    } else {
-      // 添加冒号
-      element.textContent = text.match(/.{1,2}/g).join(':').toUpperCase();
-    }
+  if (!isHexDigest(text)) return;
+  if (text.includes(':')) {
+    // 移除冒号
+    element.textContent = text.replace(/:/g, '').toLowerCase();
+  } else {
+    // 添加冒号
+    element.textContent = text.match(/.{1,2}/g).join(':').toUpperCase();
   }
 }
 
@@ -125,8 +191,8 @@ function copySignature(elementId) {
   const element = document.getElementById(elementId);
   const text = element.textContent;
 
-  if (!text || text === '未知' || text === '获取失败') {
-    showToast('无效的签名内容');
+  if (!isHexDigest(text)) {
+    showToast('当前没有可复制的签名指纹');
     return;
   }
 
@@ -134,77 +200,83 @@ function copySignature(elementId) {
   showToast('已复制到剪贴板');
 }
 
-// 加载环境变量的 PATH
+let envPathPromise = null;
+let envPathLoaded = false;
+
+// 加载环境变量的 PATH（进程内只跑一次，preload/main 共用）
 function loadEnvPath() {
-  try {
-    const platform = process.platform;
-    // 根据平台确定 PATH 分隔符
-    const separator = platform === 'win32' ? ';' : ':';
+  if (envPathLoaded) return Promise.resolve();
+  if (envPathPromise) return envPathPromise;
 
-    // 存储从各配置文件获取的 PATH
-    const pathsFromConfig = [];
-    const currentPath = process.env.PATH || '';
+  envPathPromise = (async () => {
+    try {
+      const platform = process.platform;
+      const separator = platform === 'win32' ? ';' : ':';
+      const pathsFromConfig = [];
+      const currentPath = process.env.PATH || '';
 
-    if (platform === 'win32') {
-      // Windows 系统 - 不需要额外获取 PATH
-    } else {
-      // UNIX-like 系统 (macOS 和 Linux)
-      // 根据平台选择不同的配置文件集合
-      let configFiles = [];
+      if (platform !== 'win32') {
+        let configFiles = [];
 
-      if (platform === 'darwin') {
-        // macOS 系统的配置文件
-        configFiles = [
-          {file: '~/.zshenv', shell: '/bin/zsh'},
-          {file: '~/.zshrc', shell: '/bin/zsh'},
-          {file: '~/.bash_profile', shell: '/bin/bash'},
-          {file: '~/.bashrc', shell: '/bin/bash'},
-          {file: '~/.profile', shell: '/bin/bash'}
-        ];
-      } else {
-        // Linux 或其他 Unix-like 系统的配置文件
-        configFiles = [
-          {file: '~/.bashrc', shell: '/bin/bash'},
-          {file: '~/.profile', shell: '/bin/bash'},
-          {file: '~/.bash_profile', shell: '/bin/bash'},
-          {file: '~/.zshrc', shell: '/bin/zsh'},
-          {file: '~/.zshenv', shell: '/bin/zsh'}
-        ];
-      }
-
-      // 尝试从所有配置文件获取 PATH (共享逻辑)
-      configFiles.forEach(config => {
-        try {
-          const envPath = execSync(`source ${config.file} 2>/dev/null && echo $PATH`, {shell: config.shell}).toString().trim();
-          if (envPath) {
-            console.log(`从 ${config.file} 获取到 PATH`);
-            pathsFromConfig.push(envPath);
-          }
-        } catch (e) {
-          // 忽略错误，继续尝试下一个配置文件
+        if (platform === 'darwin') {
+          configFiles = [
+            {file: '~/.zshenv', shell: '/bin/zsh'},
+            {file: '~/.zshrc', shell: '/bin/zsh'},
+            {file: '~/.bash_profile', shell: '/bin/bash'},
+            {file: '~/.bashrc', shell: '/bin/bash'},
+            {file: '~/.profile', shell: '/bin/bash'}
+          ];
+        } else {
+          configFiles = [
+            {file: '~/.bashrc', shell: '/bin/bash'},
+            {file: '~/.profile', shell: '/bin/bash'},
+            {file: '~/.bash_profile', shell: '/bin/bash'},
+            {file: '~/.zshrc', shell: '/bin/zsh'},
+            {file: '~/.zshenv', shell: '/bin/zsh'}
+          ];
         }
-      });
 
-      // 若没有从任何配置文件获取到 PATH，则给出提示
-      if (pathsFromConfig.length === 0) {
-        console.log('未能从任何配置文件获取 PATH，将使用当前环境变量');
+        // 并行 source shell 配置（单次 timeout 1500ms），合并进 process.env.PATH
+        const pathResults = await Promise.all(configFiles.map(async config => {
+          try {
+            const {stdout} = await execFileAsync(config.shell, ['-lc', `source ${config.file} 2>/dev/null && echo $PATH`], {
+              timeout: 1500,
+              encoding: 'utf8'
+            });
+            const envPath = String(stdout || '').trim();
+            if (envPath) {
+              console.log(`从 ${config.file} 获取到 PATH`);
+              return envPath;
+            }
+          } catch (e) {
+            // 忽略错误，继续尝试下一个配置文件
+          }
+          return '';
+        }));
+        pathResults.filter(Boolean).forEach(envPath => pathsFromConfig.push(envPath));
+
+        if (pathsFromConfig.length === 0) {
+          console.log('未能从任何配置文件获取 PATH，将使用当前环境变量');
+        }
       }
+
+      const combinedPath = [currentPath, ...pathsFromConfig].join(separator);
+      const uniquePath = combinedPath
+        .split(separator)
+        .filter((value, index, self) => value && self.indexOf(value) === index)
+        .join(separator);
+
+      process.env.PATH = uniquePath;
+      console.log('更新后的 PATH:', process.env.PATH);
+      envPathLoaded = true;
+    } catch (error) {
+      console.error('更新 PATH 环境变量时出错:', error);
+    } finally {
+      envPathPromise = null;
     }
+  })();
 
-    // 合并所有获取到的 PATH 和当前 PATH
-    let combinedPath = [currentPath, ...pathsFromConfig].join(separator);
-
-    // 去重处理
-    const uniquePath = combinedPath
-      .split(separator)
-      .filter((value, index, self) => value && self.indexOf(value) === index)
-      .join(separator);
-
-    process.env.PATH = uniquePath;
-    console.log('更新后的 PATH:', process.env.PATH);
-  } catch (error) {
-    console.error('更新 PATH 环境变量时出错:', error);
-  }
+  return envPathPromise;
 }
 
 // 获取当前操作系统平台
@@ -236,19 +308,53 @@ function getTempDir() {
   }
 }
 
+function setBusy(button, busy) {
+  if (!button) return;
+  button.classList.toggle('is-busy', !!busy);
+  button.disabled = !!busy;
+}
+
+function runBusy(button, task) {
+  const buttons = (Array.isArray(button) ? button : [button]).filter(Boolean);
+  buttons.forEach(btn => setBusy(btn, true));
+  // 等两帧再执行 task，让 is-busy 转圈先画上
+  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    .then(task)
+    .finally(() => buttons.forEach(btn => setBusy(btn, false)));
+}
+
+// unzipper 异步解压 APKS/APKM/XAPK；APK 内条目读取仍用 AdmZip
+async function extractZipArchive(archivePath, destDir) {
+  const absoluteDest = path.resolve(destDir);
+  await fsp.mkdir(absoluteDest, {recursive: true});
+  const directory = await unzipper.Open.file(archivePath);
+  await directory.extract({path: absoluteDest, concurrency: 4});
+  return absoluteDest;
+}
+
 // 导出所有函数
 module.exports = {
   initDarkMode,
+  teardownDarkMode,
+  applyDarkMode,
   initTabs,
   showLoading,
   removeLoading,
   showError,
   showToast,
+  escapeHtml,
+  pathExists,
+  collectFiles,
+  collectApkFiles,
   formatHash,
+  isHexDigest,
   toggleSignatureFormat,
   switchToTab,
   copySignature,
   loadEnvPath,
   getPlatform,
-  getTempDir
+  getTempDir,
+  setBusy,
+  runBusy,
+  extractZipArchive
 };

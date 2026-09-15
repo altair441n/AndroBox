@@ -1,165 +1,199 @@
-const { exec } = require('child_process');
 const path = require('path');
-const fs = require('fs');
-const { getAdbCommand } = require('./settings');
-const { showToast, showError } = require('./utils');
+const fsp = require('fs').promises;
+const os = require('os');
+const crypto = require('crypto');
+const {getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
+const {execAdb, withDevice} = require('./adb');
+const {showToast} = require('./utils');
 
 const YADB_REMOTE_PATH = '/data/local/tmp/yadb';
+// 版本比对用 GitHub Release 号；二进制 Manifest versionName 固定 1.0
+const YADB_BUNDLED_VERSION = '1.1.2';
+const YADB_LOCAL_PATH = path.join(__dirname, '..', 'res', 'bin', 'yadb');
 
-// 存储 YADB 是否已推送的状态，避免重复推送
-const yadbPushed = new Set();
+let bundledYadbCache = null;
+const remoteYadbHashCache = new Map();
 
-/**
- * 执行 YADB 命令的辅助函数
- * @param {string} deviceId - 设备 ID
- * @param {string} args - yadb 命令参数
- * @returns {Promise<string>}
- */
+function yadbExecOptions(extra = {}) {
+  return Object.assign({}, getAdbExecOptions({
+    timeout: extra.timeout != null ? extra.timeout : Math.max(ADB_DEFAULT_TIMEOUT_MS, 30000)
+  }), extra);
+}
+
+function requireDevice(deviceId) {
+  const selectedDeviceId = deviceId || window.services.getSelectedDeviceId();
+  if (!selectedDeviceId) {
+    throw new Error('请先连接并选择一个设备');
+  }
+  return selectedDeviceId;
+}
+
 function runYadbCommand(deviceId, args) {
-  return new Promise((resolve, reject) => {
-    const adbCommand = getAdbCommand();
-    const command = `${adbCommand} -s ${deviceId} shell app_process -Djava.class.path=${YADB_REMOTE_PATH} /data/local/tmp com.ysbing.yadb.Main ${args}`;
-    
-    exec(command, (error, stdout, stderr) => {
-      if (error) {
-        // 如果错误包含 "No such file or directory"，可能是 YADB 还没推送
-        if (stderr.includes('No such file or directory')) {
-          return reject(new Error('YADB executable not found on device. Please push it first.'));
-        }
-        return reject(error);
-      }
-      // YADB 似乎有时会将成功信息或错误信息都输出到 stderr
-      if (stderr && !stderr.includes('Success')) {
-         // 如果 stderr 包含内容但不是 'Success'，我们可能需要将其视为错误或警告
-         console.warn(`YADB command produced output on stderr: ${stderr}`);
-      }
-      resolve(stdout.trim() || stderr.trim());
-    });
-  });
+  const commandArgs = Array.isArray(args) ? args : [args];
+  return execAdb(withDevice(deviceId, [
+    'shell',
+    'app_process',
+    `-Djava.class.path=${YADB_REMOTE_PATH}`,
+    '/data/local/tmp',
+    'com.ysbing.yadb.Main',
+    ...commandArgs
+  ]), yadbExecOptions({timeout: 60000}));
 }
 
-/**
- * 检查并推送 YADB 到设备
- * @param {string} deviceId - 设备 ID
- * @returns {Promise<void>}
- */
+async function checkYadb(deviceId = null) {
+  const targetDeviceId = requireDevice(deviceId);
+  const bundled = await getBundledYadb();
+  try {
+    await execAdb(withDevice(targetDeviceId, ['shell', 'test', '-f', YADB_REMOTE_PATH]), yadbExecOptions({timeout: 5000}));
+  } catch (error) {
+    remoteYadbHashCache.delete(targetDeviceId);
+    return {
+      exists: false,
+      outdated: false,
+      path: YADB_REMOTE_PATH,
+      deviceId: targetDeviceId,
+      bundledVersion: bundled.version
+    };
+  }
+
+  const remoteHash = await getRemoteYadbHash(targetDeviceId);
+  const outdated = Boolean(bundled.hash && remoteHash && bundled.hash !== remoteHash);
+  return {
+    exists: true,
+    outdated,
+    path: YADB_REMOTE_PATH,
+    deviceId: targetDeviceId,
+    bundledVersion: bundled.version,
+    bundledHash: bundled.hash,
+    remoteHash
+  };
+}
+
 async function pushYadb(deviceId) {
-  if (yadbPushed.has(deviceId)) {
-    return;
-  }
-
-  const adbCommand = getAdbCommand();
-  // 1. 检查文件是否存在
-  const checkCommand = `${adbCommand} -s ${deviceId} shell "ls ${YADB_REMOTE_PATH}"`;
-  
+  const targetDeviceId = requireDevice(deviceId);
   try {
-    await new Promise((resolve, reject) => {
-      exec(checkCommand, (err, stdout) => {
-        if (err || !stdout.includes(YADB_REMOTE_PATH)) {
-          reject('File not found');
-        } else {
-          resolve();
-        }
-      });
-    });
-    console.log(`YADB 在设备 ${deviceId} 上已存在。`);
-    yadbPushed.add(deviceId);
-  } catch (e) {
-    // 2. 文件不存在，执行推送
-    console.log(`YADB 在设备 ${deviceId} 上不存在，正在推送...`);
-    const yadbLocalPath = path.join(utools.getAppPath(), 'src', 'res', 'bin', 'yadb');
-    
-    if (!fs.existsSync(yadbLocalPath)) {
-        showError('YADB binary not found in plugin resources.');
-        throw new Error('YADB binary not found at ' + yadbLocalPath);
-    }
-
-    const pushCommand = `${adbCommand} -s ${deviceId} push "${yadbLocalPath}" "${YADB_REMOTE_PATH}"`;
-    await new Promise((resolve, reject) => {
-      exec(pushCommand, (err, stdout) => {
-        if (err) {
-          showError(`推送 YADB 失败: ${err.message}`);
-          return reject(err);
-        }
-        console.log(`YADB 已成功推送到设备 ${deviceId}。`);
-        yadbPushed.add(deviceId);
-        resolve();
-      });
-    });
-  }
-}
-
-/**
- * 输入文本
- * @param {string} text - 要输入的文本
- */
-async function inputText(text) {
-  const deviceId = window.services.getSelectedDeviceId();
-  if (!deviceId) {
-    showError('没有选择设备');
-    return;
-  }
-  try {
-    await pushYadb(deviceId);
-    const result = await runYadbCommand(deviceId, `-keyboard "${text}"`);
-    showToast('文本输入成功');
-    console.log('inputText result:', result);
+    await fsp.access(YADB_LOCAL_PATH);
   } catch (error) {
-    showError(`文本输入失败: ${error.message}`);
-    console.error('inputText error:', error);
+    throw new Error(`YADB 本地文件不存在: ${YADB_LOCAL_PATH}`);
+  }
+  await execAdb(
+    withDevice(targetDeviceId, ['push', YADB_LOCAL_PATH, YADB_REMOTE_PATH]),
+    yadbExecOptions({timeout: 120000})
+  );
+  remoteYadbHashCache.delete(targetDeviceId);
+  return checkYadb(targetDeviceId);
+}
+
+async function removeYadb(deviceId = null) {
+  const targetDeviceId = requireDevice(deviceId);
+  await execAdb(
+    withDevice(targetDeviceId, ['shell', 'rm', '-f', YADB_REMOTE_PATH]),
+    yadbExecOptions({timeout: 10000})
+  );
+  remoteYadbHashCache.delete(targetDeviceId);
+  return checkYadb(targetDeviceId);
+}
+
+async function ensureYadb(deviceId) {
+  const status = await checkYadb(deviceId);
+  if (!status.exists) {
+    throw new Error('当前设备未安装 YADB，请先在设置页安装 YADB');
+  }
+  if (status.outdated) {
+    throw new Error(`当前设备的 YADB 与插件内置 ${status.bundledVersion} 不一致，请先在设置页更新`);
+  }
+  return status.deviceId;
+}
+
+async function getBundledYadb() {
+  if (bundledYadbCache) return bundledYadbCache;
+  try {
+    await fsp.access(YADB_LOCAL_PATH);
+  } catch (error) {
+    bundledYadbCache = {version: YADB_BUNDLED_VERSION, hash: null};
+    return bundledYadbCache;
+  }
+  const buffer = await fsp.readFile(YADB_LOCAL_PATH);
+  const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+  bundledYadbCache = {version: YADB_BUNDLED_VERSION, hash};
+  return bundledYadbCache;
+}
+
+async function getRemoteYadbHash(deviceId) {
+  if (remoteYadbHashCache.has(deviceId)) {
+    return remoteYadbHashCache.get(deviceId);
+  }
+  const tmp = path.join(os.tmpdir(), `androbox-yadb-${process.pid}.bin`);
+  try {
+    await execAdb(
+      withDevice(deviceId, ['pull', YADB_REMOTE_PATH, tmp]),
+      yadbExecOptions({timeout: 60000})
+    );
+    const buffer = await fsp.readFile(tmp);
+    const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+    remoteYadbHashCache.set(deviceId, hash);
+    return hash;
+  } catch (error) {
+    return null;
+  } finally {
+    try { await fsp.unlink(tmp); } catch (error) {}
   }
 }
 
-/**
- * 将文本写入剪贴板
- * @param {string} text - 要写入剪贴板的文本
- */
 async function writeToClipboard(text) {
-  const deviceId = window.services.getSelectedDeviceId();
-  if (!deviceId) {
-    showError('没有选择设备');
-    return;
-  }
   try {
-    await pushYadb(deviceId);
-    const result = await runYadbCommand(deviceId, `-writeClipboard "${text}"`);
-    showToast('已发送到剪贴板');
+    const deviceId = await ensureYadb(requireDevice());
+    const result = await runYadbCommand(deviceId, ['-writeClipboard', String(text)]);
+    showToast('已发送到手机');
     console.log('writeToClipboard result:', result);
+    return true;
   } catch (error) {
-    showError(`发送到剪贴板失败: ${error.message}`);
+    showToast(`发送失败: ${error.details || error.message}`);
     console.error('writeToClipboard error:', error);
+    return false;
   }
 }
 
-/**
- * 读取剪贴板内容
- * @returns {Promise<string>}
- */
+async function sendAndPaste(text) {
+  try {
+    const deviceId = await ensureYadb(requireDevice());
+    await runYadbCommand(deviceId, ['-keyboard', String(text)]);
+    showToast('已发送并粘贴');
+    return true;
+  } catch (error) {
+    showToast(`发送失败: ${error.details || error.message}`);
+    console.error('sendAndPaste error:', error);
+    return false;
+  }
+}
+
 async function readFromClipboard() {
-    const deviceId = window.services.getSelectedDeviceId();
-    if (!deviceId) {
-        showError('没有选择设备');
-        return;
+  try {
+    const deviceId = await ensureYadb(requireDevice());
+    const content = await runYadbCommand(deviceId, ['-readClipboard']);
+    // 剪贴板为空时 yadb 会原样输出字符串 null
+    if (!content || content === 'null') {
+      showToast('手机剪贴板为空或无法读取');
+      return null;
     }
-    try {
-        await pushYadb(deviceId);
-        const content = await runYadbCommand(deviceId, '-readClipboard');
-        if (content) {
-            utools.copyText(content);
-            showToast('设备剪贴板内容已复制');
-        } else {
-            showToast('设备剪贴板为空');
-        }
-        return content;
-    } catch (error) {
-        showError(`读取剪贴板失败: ${error.message}`);
-        console.error('readFromClipboard error:', error);
-        throw error;
-    }
+    utools.copyText(content);
+    showToast('已从手机复制');
+    return content;
+  } catch (error) {
+    showToast(`复制失败: ${error.details || error.message}`);
+    console.error('readFromClipboard error:', error);
+    return null;
+  }
 }
 
 module.exports = {
-  inputText,
+  checkYadb,
+  pushYadb,
+  removeYadb,
+  getBundledYadb,
+  ensureYadb,
+  runYadbCommand,
   writeToClipboard,
-  readFromClipboard,
+  sendAndPaste,
+  readFromClipboard
 };
