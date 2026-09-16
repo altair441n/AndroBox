@@ -4,12 +4,15 @@ const os = require('os');
 const crypto = require('crypto');
 const {getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
 const {execAdb, withDevice} = require('./adb');
+const {resolveTargetDeviceId} = require('./device');
 const {showToast} = require('./utils');
 
 const YADB_REMOTE_PATH = '/data/local/tmp/yadb';
 // 版本比对用 GitHub Release 号；二进制 Manifest versionName 固定 1.0
 const YADB_BUNDLED_VERSION = '1.1.2';
 const YADB_LOCAL_PATH = path.join(__dirname, '..', 'res', 'bin', 'yadb');
+// writeToClipboard / sendAndPaste 共用字数上限
+const PHONE_TEXT_MAX_LENGTH = 2000;
 
 let bundledYadbCache = null;
 const remoteYadbHashCache = new Map();
@@ -21,11 +24,15 @@ function yadbExecOptions(extra = {}) {
 }
 
 function requireDevice(deviceId) {
-  const selectedDeviceId = deviceId || window.services.getSelectedDeviceId();
-  if (!selectedDeviceId) {
-    throw new Error('请先连接并选择一个设备');
+  return resolveTargetDeviceId(deviceId);
+}
+
+function assertPhoneTextLength(text) {
+  const value = String(text ?? '');
+  if (value.length > PHONE_TEXT_MAX_LENGTH) {
+    throw new Error(`文字不能超过 ${PHONE_TEXT_MAX_LENGTH} 字`);
   }
-  return selectedDeviceId;
+  return value;
 }
 
 function runYadbCommand(deviceId, args) {
@@ -40,8 +47,26 @@ function runYadbCommand(deviceId, args) {
   ]), yadbExecOptions({timeout: 60000}));
 }
 
+// adb shell 把后续参数交给设备 sh；多参数拼接时换行会拆成多条命令。
+// 文本命令合成一条 shell：app_process … flag 'text'；内部单引号写成 '\''。
+function shellSingleQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+function runYadbTextCommand(deviceId, flag, text) {
+  const script = [
+    'app_process',
+    `-Djava.class.path=${YADB_REMOTE_PATH}`,
+    '/data/local/tmp',
+    'com.ysbing.yadb.Main',
+    flag,
+    shellSingleQuote(text)
+  ].join(' ');
+  return execAdb(withDevice(deviceId, ['shell', script]), yadbExecOptions({timeout: 60000}));
+}
+
 async function checkYadb(deviceId = null) {
-  const targetDeviceId = requireDevice(deviceId);
+  const targetDeviceId = await requireDevice(deviceId);
   const bundled = await getBundledYadb();
   try {
     await execAdb(withDevice(targetDeviceId, ['shell', 'test', '-f', YADB_REMOTE_PATH]), yadbExecOptions({timeout: 5000}));
@@ -70,7 +95,7 @@ async function checkYadb(deviceId = null) {
 }
 
 async function pushYadb(deviceId) {
-  const targetDeviceId = requireDevice(deviceId);
+  const targetDeviceId = await requireDevice(deviceId);
   try {
     await fsp.access(YADB_LOCAL_PATH);
   } catch (error) {
@@ -85,7 +110,7 @@ async function pushYadb(deviceId) {
 }
 
 async function removeYadb(deviceId = null) {
-  const targetDeviceId = requireDevice(deviceId);
+  const targetDeviceId = await requireDevice(deviceId);
   await execAdb(
     withDevice(targetDeviceId, ['shell', 'rm', '-f', YADB_REMOTE_PATH]),
     yadbExecOptions({timeout: 10000})
@@ -142,8 +167,9 @@ async function getRemoteYadbHash(deviceId) {
 
 async function writeToClipboard(text) {
   try {
-    const deviceId = await ensureYadb(requireDevice());
-    const result = await runYadbCommand(deviceId, ['-writeClipboard', String(text)]);
+    const value = assertPhoneTextLength(text);
+    const deviceId = await ensureYadb(await requireDevice());
+    const result = await runYadbTextCommand(deviceId, '-writeClipboard', value);
     showToast('已发送到手机');
     console.log('writeToClipboard result:', result);
     return true;
@@ -156,9 +182,11 @@ async function writeToClipboard(text) {
 
 async function sendAndPaste(text) {
   try {
-    const deviceId = await ensureYadb(requireDevice());
-    await runYadbCommand(deviceId, ['-keyboard', String(text)]);
-    showToast('已发送并粘贴');
+    const value = assertPhoneTextLength(text);
+    const deviceId = await ensureYadb(await requireDevice());
+    // YADB -keyboard：写入当前焦点输入框（内部走剪贴板再粘贴）
+    await runYadbTextCommand(deviceId, '-keyboard', value);
+    showToast('已输入到手机');
     return true;
   } catch (error) {
     showToast(`发送失败: ${error.details || error.message}`);
@@ -169,7 +197,7 @@ async function sendAndPaste(text) {
 
 async function readFromClipboard() {
   try {
-    const deviceId = await ensureYadb(requireDevice());
+    const deviceId = await ensureYadb(await requireDevice());
     const content = await runYadbCommand(deviceId, ['-readClipboard']);
     // 剪贴板为空时 yadb 会原样输出字符串 null
     if (!content || content === 'null') {
@@ -177,7 +205,7 @@ async function readFromClipboard() {
       return null;
     }
     utools.copyText(content);
-    showToast('已从手机复制');
+    showToast('已复制手机剪贴板');
     return content;
   } catch (error) {
     showToast(`复制失败: ${error.details || error.message}`);
@@ -187,6 +215,8 @@ async function readFromClipboard() {
 }
 
 module.exports = {
+  PHONE_TEXT_MAX_LENGTH,
+  assertPhoneTextLength,
   checkYadb,
   pushYadb,
   removeYadb,

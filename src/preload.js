@@ -42,6 +42,8 @@ window.services = {
   getConnectedDevices: device.getConnectedDevices,
   refreshDeviceList: device.refreshDeviceList,
   getSelectedDeviceId: device.getSelectedDeviceId,
+  ensureSelectedDeviceId: device.ensureSelectedDeviceId,
+  resolveTargetDeviceId: device.resolveTargetDeviceId,
   getSelectedDeviceSdk: device.getSelectedDeviceSdk,
   startDeviceMonitor: device.startDeviceMonitor,
   stopDeviceMonitor: device.stopDeviceMonitor,
@@ -62,6 +64,7 @@ window.services = {
   initDropZone: install.initDropZone,
 
   // YADB（剪贴板等）
+  PHONE_TEXT_MAX_LENGTH: yadb.PHONE_TEXT_MAX_LENGTH,
   writeToClipboard: yadb.writeToClipboard,
   sendAndPaste: yadb.sendAndPaste,
   readFromClipboard: yadb.readFromClipboard,
@@ -69,7 +72,7 @@ window.services = {
   pushYadb: yadb.pushYadb,
   removeYadb: yadb.removeYadb,
 
-  // 手机工具（截图等；录屏后续可加在此）
+  // 手机工具：截图等
   screenshotAdbToConfiguredDir: phoneTools.screenshotAdbToConfiguredDir,
   screenshotToConfiguredDir: phoneTools.screenshotToConfiguredDir
 };

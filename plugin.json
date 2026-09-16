@@ -46,30 +46,32 @@
         {
           "type": "over",
           "label": "发送到手机",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 2000
         }
       ]
     },
     {
-      "code": "send_and_paste",
-      "explain": "发送并粘贴",
+      "code": "type_to_phone",
+      "explain": "输入到手机",
       "cmds": [
         {
           "type": "over",
-          "label": "发送并粘贴",
-          "minLength": 1
+          "label": "输入到手机",
+          "minLength": 1,
+          "maxLength": 2000
         }
       ]
     },
     {
-      "code": "copy_from_phone",
-      "explain": "从手机复制",
-      "cmds": ["从手机复制"]
+      "code": "phone_clipboard",
+      "explain": "手机剪贴板",
+      "cmds": ["手机剪贴板"]
     },
     {
-      "code": "screenshot_and_save",
-      "explain": "截图并保存",
-      "cmds": ["截图并保存"]
+      "code": "phone_screenshot",
+      "explain": "手机截图",
+      "cmds": ["手机截图"]
     }
   ]
 }

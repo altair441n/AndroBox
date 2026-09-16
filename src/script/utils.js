@@ -39,15 +39,13 @@ function teardownDarkMode() {
   }
 }
 
-// 标签页切换
+// 顶层主 tab：.tab-buttons > .tab-button、.tab-container > .tab-content
 function initTabs() {
-  document.querySelectorAll('.tab-button').forEach(button => {
+  document.querySelectorAll('.tab-buttons > .tab-button').forEach(button => {
     button.addEventListener('click', () => {
-      // 移除所有活动标签
-      document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
-      document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+      document.querySelectorAll('.tab-buttons > .tab-button').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-container > .tab-content').forEach(content => content.classList.remove('active'));
 
-      // 激活当前标签
       button.classList.add('active');
       const tabId = button.getAttribute('data-tab');
       document.getElementById(tabId).classList.add('active');
@@ -179,10 +177,10 @@ function toggleSignatureFormat(elementId) {
 
 // 切换到指定标签页
 function switchToTab(tabId) {
-  document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
-  document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+  document.querySelectorAll('.tab-buttons > .tab-button').forEach(btn => btn.classList.remove('active'));
+  document.querySelectorAll('.tab-container > .tab-content').forEach(content => content.classList.remove('active'));
 
-  document.querySelector(`.tab-button[data-tab="${tabId}"]`).classList.add('active');
+  document.querySelector(`.tab-buttons > .tab-button[data-tab="${tabId}"]`).classList.add('active');
   document.getElementById(tabId).classList.add('active');
 }
 

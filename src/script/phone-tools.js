@@ -2,6 +2,7 @@ const path = require('path');
 const fsp = require('fs').promises;
 const {getScreenshotDir, getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
 const {execAdb, withDevice} = require('./adb');
+const {resolveTargetDeviceId} = require('./device');
 const {showToast} = require('./utils');
 
 const ADB_SCREENSHOT_REMOTE = '/data/local/tmp/androbox_screenshot.png';
@@ -14,19 +15,24 @@ function mediaExecOptions(extra = {}) {
 }
 
 function requireDevice(deviceId) {
-  const selectedDeviceId = deviceId || window.services.getSelectedDeviceId();
-  if (!selectedDeviceId) {
-    throw new Error('请先连接并选择一个设备');
-  }
-  return selectedDeviceId;
+  return resolveTargetDeviceId(deviceId);
 }
 
-async function prepareCapturePath(deviceId, extension = 'png') {
+async function prepareCapturePath(_deviceId, extension = 'png') {
   const screenshotDir = getScreenshotDir();
   await fsp.mkdir(screenshotDir, {recursive: true});
-  const timestamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-  const deviceName = deviceId.replace(/[^a-zA-Z0-9._-]/g, '_');
-  return path.join(screenshotDir, `AndroBox-${deviceName}-${timestamp}.${extension}`);
+  const pad = (n) => String(n).padStart(2, '0');
+  const now = new Date();
+  const stamp = [
+    now.getFullYear(),
+    pad(now.getMonth() + 1),
+    pad(now.getDate())
+  ].join('-') + '_' + [
+    pad(now.getHours()),
+    pad(now.getMinutes()),
+    pad(now.getSeconds())
+  ].join('-');
+  return path.join(screenshotDir, `AndroBox-${stamp}.${extension}`);
 }
 
 async function assertCaptureSaved(localPath) {
@@ -40,7 +46,7 @@ async function assertCaptureSaved(localPath) {
 
 // ADB screencap（手机工具；与 YADB 无关）
 async function screenshotAdbToConfiguredDir(deviceId = null) {
-  const targetDeviceId = requireDevice(deviceId);
+  const targetDeviceId = await requireDevice(deviceId);
   const localPath = await prepareCapturePath(targetDeviceId, 'png');
   await execAdb(
     withDevice(targetDeviceId, ['shell', 'screencap', '-p', ADB_SCREENSHOT_REMOTE]),
@@ -62,7 +68,7 @@ async function screenshotAdbToConfiguredDir(deviceId = null) {
 // 依赖设备上的 YADB；入口放在手机工具，实现走 yadb 命令
 async function screenshotWithYadbToConfiguredDir(deviceId = null) {
   const yadb = require('./yadb');
-  const targetDeviceId = await yadb.ensureYadb(requireDevice(deviceId));
+  const targetDeviceId = await yadb.ensureYadb(await requireDevice(deviceId));
   const localPath = await prepareCapturePath(targetDeviceId, 'png');
 
   await yadb.runYadbCommand(targetDeviceId, ['-screenshot', YADB_SCREENSHOT_REMOTE]);
@@ -79,7 +85,7 @@ async function screenshotWithYadbToConfiguredDir(deviceId = null) {
   return localPath;
 }
 
-// 兼容旧名
+// alias：screenshotWithYadbToConfiguredDir
 function screenshotToConfiguredDir(deviceId = null) {
   return screenshotWithYadbToConfiguredDir(deviceId);
 }

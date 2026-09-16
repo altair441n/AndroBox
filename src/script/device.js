@@ -208,12 +208,14 @@ function resolvePreferredDeviceId(devices, preferredId) {
   return matched ? matched.id : null;
 }
 
-// 刷新设备列表。并发合并；quiet 时跳过 loading，传输签名未变则直接返回
+// 刷新设备列表：并发请求合并为串行；quiet 跳过 loading，传输签名未变可提前返回
 let deviceListRefreshInflight = null;
 let deviceListRefreshQueued = null; // {preferredId, quiet}
 let deviceMonitorRefreshTimer = null;
 let lastDeviceListFingerprint = '';
 let lastTransportSignature = '';
+// showLoading 会替换 #device-list 内容；缓存当前选中设备 ID
+let selectedDeviceIdCache = null;
 
 function buildTransportSignature(adbMap) {
   return [...adbMap.entries()]
@@ -240,7 +242,14 @@ function buildDeviceListFingerprint(devices, selectedId) {
     .join('|');
 }
 
+function listOnlineDeviceIds(adbMap) {
+  return [...adbMap.entries()]
+    .filter(([, status]) => status === 'device')
+    .map(([id]) => id);
+}
+
 function updateInstallDeviceBanner(deviceId, deviceName) {
+  selectedDeviceIdCache = deviceId || null;
   const hasDevice = Boolean(deviceId);
   const currentPanel = document.getElementById('install-current-device');
   const noDevicePanel = document.getElementById('install-no-device');
@@ -271,7 +280,8 @@ async function refreshDeviceList(preferredId = null, options = {}) {
       preferredId: preferredId != null ? preferredId : prev.preferredId,
       quiet: prev.quiet && quiet
     };
-    return deviceListRefreshInflight;
+    // await 覆盖当前 inflight 及 finally 排队的后续刷新
+    return waitForDeviceListRefreshIdle();
   }
 
   const deviceList = document.getElementById('device-list');
@@ -297,6 +307,7 @@ async function refreshDeviceList(preferredId = null, options = {}) {
       if (devices.length === 0) {
         lastDeviceListFingerprint = '';
         lastTransportSignature = '';
+        selectedDeviceIdCache = null;
         if (!quiet) removeLoading(deviceList);
         deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
         updateInstallDeviceBanner(null, null);
@@ -315,7 +326,9 @@ async function refreshDeviceList(preferredId = null, options = {}) {
       const selectedId = resolvePreferredDeviceId(devices, preferredId)
         || (previousSelectedDeviceId && devices.some(device => device.id === previousSelectedDeviceId)
           ? previousSelectedDeviceId
-          : devices[0].id);
+          : (selectedDeviceIdCache && devices.some(device => device.id === selectedDeviceIdCache)
+            ? selectedDeviceIdCache
+            : devices[0].id));
 
       const fingerprint = buildDeviceListFingerprint(devices, selectedId);
       const selectedDevice = devices.find(device => device.id === selectedId);
@@ -448,13 +461,65 @@ async function refreshDeviceList(preferredId = null, options = {}) {
   return deviceListRefreshInflight;
 }
 
-// 获取当前选中的设备ID
+async function waitForDeviceListRefreshIdle() {
+  while (deviceListRefreshInflight) {
+    await deviceListRefreshInflight;
+    // finally 可能立刻再开一轮 refresh
+    await Promise.resolve();
+  }
+}
+
 function getSelectedDeviceId() {
   const selectedDevice = document.querySelector('.device-item.selected');
   if (selectedDevice) {
-    return selectedDevice.getAttribute('data-device-id');
+    const deviceId = selectedDevice.getAttribute('data-device-id');
+    selectedDeviceIdCache = deviceId;
+    return deviceId;
   }
-  return null;
+  return selectedDeviceIdCache;
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function listOnlineDeviceIdsNow() {
+  return listOnlineDeviceIds(await listAdbDevices());
+}
+
+// adb devices → 在线 ID；已选中且在线优先；仅一台在线则用之并后台 refreshDeviceList；空列表 350ms 后再查一次
+async function resolveTargetDeviceId(explicitId = null) {
+  if (explicitId) return explicitId;
+
+  let online = await listOnlineDeviceIdsNow();
+  if (online.length === 0) {
+    await sleep(350);
+    online = await listOnlineDeviceIdsNow();
+  }
+
+  if (online.length === 0) {
+    selectedDeviceIdCache = null;
+    throw new Error('请先连接并选择一个设备');
+  }
+
+  const selected = getSelectedDeviceId();
+  if (selected && online.includes(selected)) {
+    return selected;
+  }
+
+  if (online.length === 1) {
+    selectedDeviceIdCache = online[0];
+    refreshDeviceList(online[0], {quiet: true}).catch(error => {
+      console.error('同步设备列表失败:', error);
+    });
+    return online[0];
+  }
+
+  throw new Error('当前连接了多台设备，请先在设备信息页选定一台');
+}
+
+function ensureSelectedDeviceId(explicitId = null) {
+  return resolveTargetDeviceId(explicitId);
 }
 
 function getSelectedDeviceSdk() {
@@ -551,6 +616,8 @@ module.exports = {
   getConnectedDevices,
   refreshDeviceList,
   getSelectedDeviceId,
+  ensureSelectedDeviceId,
+  resolveTargetDeviceId,
   getSelectedDeviceSdk,
   startDeviceMonitor,
   stopDeviceMonitor,

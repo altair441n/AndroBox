@@ -13,7 +13,7 @@ const {
   pathExists,
   collectApkFiles
 } = require('./utils.js');
-const {getSelectedDeviceId} = require('./device.js');
+const {resolveTargetDeviceId} = require('./device.js');
 const {getApkInfo} = require('./analyze');
 
 const ABI_SPLIT_TOKENS = ['arm64_v8a', 'armeabi_v7a', 'armeabi', 'x86_64', 'x86'];
@@ -393,7 +393,6 @@ function installApk(filePath, sourceButton) {
   // 显示加载中
   showLoading(apkCard, '正在安装 APK...');
 
-  const deviceId = getSelectedDeviceId();
   // 提取文件扩展名
   const filename = filePath.split(/[\\/]/).pop();
   const extension = filename.toLowerCase().split('.').pop();
@@ -401,30 +400,21 @@ function installApk(filePath, sourceButton) {
   // 获取安装选项
   const installOptions = getSelectedInstallOptions();
 
-  // 根据文件类型选择安装方法
-  let installPromise;
-  switch (extension) {
-    case 'apk':
-      installPromise = installApkFile(deviceId, filePath, installOptions);
-      break;
-    case 'apks':
-      installPromise = installApksFile(deviceId, filePath, installOptions);
-      break;
-    case 'apkm':
-      installPromise = installApkmFile(deviceId, filePath, installOptions);
-      break;
-    case 'xapk':
-      installPromise = installXapkFile(deviceId, filePath, installOptions);
-      break;
-    default:
-      removeLoading(apkCard);
-      markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
-      showError(apkCard, `不支持的文件格式: ${extension}`, 0);
-      return Promise.reject(new Error(`不支持的文件格式: ${extension}`));
-  }
-
-  // 处理安装结果
-  return installPromise
+  return resolveTargetDeviceId()
+    .then(deviceId => {
+      switch (extension) {
+        case 'apk':
+          return installApkFile(deviceId, filePath, installOptions);
+        case 'apks':
+          return installApksFile(deviceId, filePath, installOptions);
+        case 'apkm':
+          return installApkmFile(deviceId, filePath, installOptions);
+        case 'xapk':
+          return installXapkFile(deviceId, filePath, installOptions);
+        default:
+          throw new Error(`不支持的文件格式: ${extension}`);
+      }
+    })
     .then(result => {
       // 移除加载提示
       removeLoading(apkCard);
@@ -459,7 +449,7 @@ function installApk(filePath, sourceButton) {
       console.error('安装 APK 出错:', error);
 
       // 如果是未选择设备的错误，添加一个按钮允许用户跳转到设备页面
-      if (errorMsg.includes('未选择设备')) {
+      if (/未选择设备|请先连接并选择一个设备|多台设备/.test(errorMsg)) {
         // 添加跳转到设备页面的按钮
         const deviceBtn = document.createElement('button');
         deviceBtn.innerText = '前往设备页面选择设备';

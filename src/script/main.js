@@ -37,6 +37,8 @@ async function init() {
   ensureWirelessListDelegation();
   bindEvents();
   watchWirelessTab();
+  initPhoneClipboardField();
+  initPhoneToolTabs();
 
   // 首帧后：pathReady → 设备监听、ADB 状态、设备列表、YADB
   requestAnimationFrame(() => {
@@ -257,7 +259,7 @@ function updateScreenshotOption() {
   const option = document.getElementById('yadb-screenshot-option');
   if (!option) return;
   const sdk = services.getSelectedDeviceSdk();
-  option.style.display = (sdk !== null && sdk <= 30) ? '' : 'none';
+  option.hidden = !(sdk !== null && sdk <= 30);
 }
 
 let pairModalContext = null;
@@ -661,8 +663,9 @@ function watchWirelessTab() {
 function saveScreenshot(resultId, task) {
   const result = document.getElementById(resultId);
   return task().then(localPath => {
-    result.textContent = `已保存：${String(localPath).split(/[\\/]/).pop()}`;
-    result.title = localPath;
+    const pathText = String(localPath);
+    result.textContent = `已保存：${pathText}`;
+    result.title = pathText;
   }).catch(error => {
     result.textContent = '';
     result.removeAttribute('title');
@@ -704,10 +707,68 @@ function prepareSelectedApk(kind, apkPath) {
   }
 }
 
+function initPhoneClipboardField() {
+  const input = document.getElementById('phone-clipboard-text');
+  if (!input) return;
+  const maxLength = services.PHONE_TEXT_MAX_LENGTH || 2000;
+  input.maxLength = maxLength;
+  input.placeholder = `最多 ${maxLength} 字`;
+  input.addEventListener('input', syncClearPhoneClipboardButton);
+  syncClearPhoneClipboardButton();
+}
+
+function syncClearPhoneClipboardButton() {
+  const input = document.getElementById('phone-clipboard-text');
+  const button = document.getElementById('clear-phone-clipboard');
+  if (!button) return;
+  button.disabled = !(input && input.value.length > 0);
+}
+
+function switchPhoneToolTab(phoneTab) {
+  const root = document.getElementById('phone-tools');
+  if (!root || !phoneTab) return;
+  const buttons = root.querySelectorAll('.sub-tab-button');
+  const panels = root.querySelectorAll('.sub-tab-content');
+  let matched = false;
+  buttons.forEach(button => {
+    const active = button.getAttribute('data-phone-tab') === phoneTab;
+    button.classList.toggle('active', active);
+    if (active) matched = true;
+  });
+  if (!matched) return;
+  panels.forEach(panel => {
+    panel.classList.toggle('active', panel.id === `phone-tool-${phoneTab}`);
+  });
+}
+
+function initPhoneToolTabs() {
+  const root = document.getElementById('phone-tools');
+  if (!root) return;
+  root.querySelectorAll('.sub-tab-button').forEach(button => {
+    button.addEventListener('click', () => {
+      switchPhoneToolTab(button.getAttribute('data-phone-tab'));
+    });
+  });
+}
+
+function enterFeature(tabId, action) {
+  services.switchToTab(tabId);
+  updateTabIcons();
+  return typeof action === 'function' ? action() : action;
+}
+
 function enterInstallApk(apkPath) {
-  services.switchToTab('install-apk');
   prepareSelectedApk('install', apkPath);
-  services.installApk(apkPath, document.getElementById('select-install-apk'));
+  return enterFeature('install-apk', () =>
+    services.installApk(apkPath, document.getElementById('select-install-apk'))
+  );
+}
+
+function enterPhoneTools(action, phoneTab) {
+  services.switchToTab('phone-tools');
+  if (phoneTab) switchPhoneToolTab(phoneTab);
+  updateTabIcons();
+  return typeof action === 'function' ? action() : action;
 }
 
 function bindEvents() {
@@ -756,45 +817,23 @@ function bindEvents() {
   });
 
   document.getElementById('send-to-phone').addEventListener('click', function () {
-    const input = document.getElementById('phone-clipboard-text');
-    const text = input.value.trim();
-    if (!text) {
-      services.showToast('请输入要发送的文字');
-      input.focus();
-      return;
-    }
-    runBusy(this, async () => {
-      if (await services.writeToClipboard(text)) input.value = '';
-    });
+    runSendToPhone();
   });
 
   document.getElementById('send-and-paste').addEventListener('click', function () {
-    const input = document.getElementById('phone-clipboard-text');
-    const text = input.value.trim();
-    if (!text) {
-      services.showToast('请输入要发送的文字');
-      input.focus();
-      return;
-    }
-    runBusy(this, async () => {
-      if (await services.sendAndPaste(text)) input.value = '';
-    });
+    runSendAndPaste();
   });
 
-  document.getElementById('copy-from-phone').addEventListener('click', function () {
-    const result = document.getElementById('phone-clipboard-result');
-    runBusy(this, async () => {
-      const content = await services.readFromClipboard();
-      if (!content) {
-        result.textContent = '';
-        result.removeAttribute('title');
-        return;
-      }
-      // 换行会撑破单行布局，先压成空格；超长的靠 CSS 省略，完整内容留在 title 里
-      const preview = content.replace(/\s+/g, ' ').trim();
-      result.textContent = `已复制：${preview}`;
-      result.title = content;
-    });
+  document.getElementById('clear-phone-clipboard').addEventListener('click', function () {
+    const input = document.getElementById('phone-clipboard-text');
+    if (!input || !input.value) return;
+    input.value = '';
+    syncClearPhoneClipboardButton();
+    input.focus();
+  });
+
+  document.getElementById('phone-clipboard').addEventListener('click', function () {
+    runCopyFromPhone();
   });
 
   document.getElementById('scan-wireless-devices').addEventListener('click', function () {
@@ -802,7 +841,7 @@ function bindEvents() {
   });
 
   document.getElementById('adb-screenshot').addEventListener('click', function () {
-    runBusy(this, () => saveScreenshot('adb-screenshot-result', () => services.screenshotAdbToConfiguredDir()));
+    runAdbScreenshot();
   });
 
   document.getElementById('yadb-screenshot').addEventListener('click', function () {
@@ -903,21 +942,89 @@ function bindEvents() {
     if (code === 'install_apk' && type === 'files') {
       enterInstallApk(payload[0].path);
     } else if (code === 'analyze_apk' && type === 'files') {
-      services.switchToTab('analyze-apk');
       const apkPath = payload[0].path;
       prepareSelectedApk('analyze', apkPath);
-      services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'));
+      enterFeature('analyze-apk', () =>
+        services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'))
+      );
     } else if (code === 'send_to_phone' && type === 'over') {
-      services.writeToClipboard(payload);
-    } else if (code === 'send_and_paste' && type === 'over') {
-      services.sendAndPaste(payload);
-    } else if (code === 'copy_from_phone') {
-      services.readFromClipboard();
-    } else if (code === 'screenshot_and_save') {
-      services.switchToTab('phone-tools');
-      services.screenshotAdbToConfiguredDir().catch(error => {
-        services.showToast(`截图失败: ${error.details || error.message}`);
-      });
+      enterPhoneTools(() => runSendToPhone(payload), 'clipboard');
+    } else if (code === 'type_to_phone' && type === 'over') {
+      enterPhoneTools(() => runSendAndPaste(payload), 'clipboard');
+    } else if (code === 'phone_clipboard') {
+      enterPhoneTools(() => runCopyFromPhone(), 'clipboard');
+    } else if (code === 'phone_screenshot') {
+      enterPhoneTools(() => runAdbScreenshot(), 'screenshot');
     }
   });
+}
+
+function readPhoneClipboardInput(text) {
+  const input = document.getElementById('phone-clipboard-text');
+  const maxLength = services.PHONE_TEXT_MAX_LENGTH || 2000;
+  const value = text != null ? String(text) : (input ? input.value : '');
+  if (!value.trim()) {
+    services.showToast('请输入要发送的文字');
+    if (input) input.focus();
+    return null;
+  }
+  if (value.length > maxLength) {
+    services.showToast(`文字不能超过 ${maxLength} 字`);
+    if (input) input.focus();
+    return null;
+  }
+  if (input) {
+    input.value = value;
+    syncClearPhoneClipboardButton();
+  }
+  return {input, value};
+}
+
+function runSendToPhone(text) {
+  const button = document.getElementById('send-to-phone');
+  const packed = readPhoneClipboardInput(text);
+  if (!packed) return Promise.resolve();
+  const {input, value} = packed;
+  return runBusy(button, async () => {
+    if (await services.writeToClipboard(value) && input) {
+      input.value = '';
+      syncClearPhoneClipboardButton();
+    }
+  });
+}
+
+function runSendAndPaste(text) {
+  const button = document.getElementById('send-and-paste');
+  const packed = readPhoneClipboardInput(text);
+  if (!packed) return Promise.resolve();
+  const {input, value} = packed;
+  return runBusy(button, async () => {
+    if (await services.sendAndPaste(value) && input) {
+      input.value = '';
+      syncClearPhoneClipboardButton();
+    }
+  });
+}
+
+function runCopyFromPhone() {
+  const button = document.getElementById('phone-clipboard');
+  const result = document.getElementById('phone-clipboard-result');
+  return runBusy(button, async () => {
+    const content = await services.readFromClipboard();
+    if (!result) return;
+    if (!content) {
+      result.textContent = '';
+      result.removeAttribute('title');
+      return;
+    }
+    // 预览空白折叠为空格；完整原文在 title，.clipboard-result 做 ellipsis
+    const preview = content.replace(/\s+/g, ' ').trim();
+    result.textContent = `已复制：${preview}`;
+    result.title = content;
+  });
+}
+
+function runAdbScreenshot() {
+  const button = document.getElementById('adb-screenshot');
+  return runBusy(button, () => saveScreenshot('adb-screenshot-result', () => services.screenshotAdbToConfiguredDir()));
 }

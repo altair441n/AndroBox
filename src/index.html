@@ -40,7 +40,7 @@
     <!-- 安装 APK -->
     <div id="install-apk" class="tab-content active">
       <div class="card">
-        <p>选择 APK 文件后将自动安装到已连接的设备。</p>
+        <p>选择 APK 文件后将自动安装到已连接的设备。（支持 APKM、APKS、XAPK）</p>
 
         <div id="install-device-info" class="device-info-box">
           <div id="install-current-device" class="device-info-panel device-info-success">
@@ -96,7 +96,7 @@
     <!-- 分析 APK -->
     <div id="analyze-apk" class="tab-content">
       <div class="card">
-        <p>选择 APK 文件后将自动分析详细信息。</p>
+        <p>选择 APK 文件后将自动分析详细信息。（支持 APKM、APKS、XAPK）</p>
 
         <div class="form-group">
           <div class="drop-zone" id="analyze-drop-zone">
@@ -188,39 +188,47 @@
 
     <!-- 手机工具 -->
     <div id="phone-tools" class="tab-content">
-      <div class="card">
-        <h3>剪贴板同步</h3>
-        <p>在电脑和手机之间互传文字，由设置页安装的 YADB 读写手机剪贴板。「发送并粘贴」会在写入剪贴板后向手机当前的输入框注入一次粘贴。</p>
-        <div id="clipboard-sync-hint" class="alert alert-warning">请先连接并选择一个设备，然后在设置页安装 YADB。</div>
-        <div id="clipboard-sync-controls" hidden>
-          <div class="form-group">
-            <div class="path-picker">
-              <input type="text" id="phone-clipboard-text" placeholder="输入要发送到手机剪贴板的文字">
-              <button id="send-to-phone" class="btn btn-primary">发送到手机</button>
-              <button id="send-and-paste" class="btn btn-primary">发送并粘贴</button>
+      <div class="sub-tab-buttons" role="tablist">
+        <button type="button" class="sub-tab-button active" data-phone-tab="clipboard">剪贴板同步</button>
+        <button type="button" class="sub-tab-button" data-phone-tab="screenshot">手机截图</button>
+      </div>
+
+      <div id="phone-tool-clipboard" class="sub-tab-content active">
+        <div class="card">
+          <p>在电脑和手机之间互传文字，需先在设置页安装 YADB。「发送到手机」写入手机剪贴板；「输入到手机」写入手机输入框。</p>
+          <div id="clipboard-sync-hint" class="alert alert-warning">请先连接并选择一个设备，然后在设置页安装 YADB。</div>
+          <div id="clipboard-sync-controls" hidden>
+            <div class="form-group phone-clipboard-group">
+              <textarea id="phone-clipboard-text" class="phone-clipboard-text" rows="4" placeholder="最多 2000 字"></textarea>
+              <div class="action-row phone-clipboard-actions">
+                <button id="send-to-phone" class="btn btn-primary">发送到手机</button>
+                <button id="send-and-paste" class="btn btn-primary">输入到手机</button>
+                <button id="clear-phone-clipboard" class="btn btn-danger" type="button" disabled>清空</button>
+              </div>
             </div>
-          </div>
-          <div class="action-row">
-            <button id="copy-from-phone" class="btn btn-success">从手机复制</button>
-            <span id="phone-clipboard-result" class="clipboard-result"></span>
+            <div class="action-row phone-clipboard-result-row">
+              <button id="phone-clipboard" class="btn btn-success">手机剪贴板</button>
+              <span id="phone-clipboard-result" class="clipboard-result"></span>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="card">
-        <h3>截图并保存</h3>
-        <p>图片保存到设置页配置的目录。</p>
-        <div class="action-row">
-          <button id="adb-screenshot" class="btn btn-primary">截图并保存</button>
-          <span id="adb-screenshot-result" class="clipboard-result"></span>
-        </div>
-        <div id="yadb-screenshot-option" style="display: none; margin-top: 16px;">
-          <p>YADB 可以截取开启了防截屏的页面，适用于 Android 11 及更早的系统。</p>
-          <div class="action-row">
-            <button id="yadb-screenshot" class="btn btn-success">YADB 截图</button>
-            <span id="yadb-screenshot-result" class="clipboard-result"></span>
+      <div id="phone-tool-screenshot" class="sub-tab-content">
+        <div class="card">
+          <p>图片保存到设置页配置的目录。</p>
+          <div class="action-row phone-clipboard-result-row">
+            <button id="adb-screenshot" class="btn btn-primary">截图并保存</button>
+            <span id="adb-screenshot-result" class="clipboard-result"></span>
           </div>
-          <small class="form-text text-muted">需要先在设置页安装 YADB。</small>
+          <div id="yadb-screenshot-option" class="yadb-screenshot-option" hidden>
+            <p>YADB 可以截取开启了防截屏的页面，适用于 Android 11 及更早的系统。</p>
+            <div class="action-row phone-clipboard-result-row">
+              <button id="yadb-screenshot" class="btn btn-success">YADB 截图</button>
+              <span id="yadb-screenshot-result" class="clipboard-result"></span>
+            </div>
+            <small class="form-text text-muted">需要先在设置页安装 YADB。</small>
+          </div>
         </div>
       </div>
     </div>
