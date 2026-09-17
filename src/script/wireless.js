@@ -11,8 +11,11 @@ function deviceApi() {
   return require('./device.js');
 }
 
-function listAdbDevices(...args) {
-  return deviceApi().listAdbDevices(...args);
+function getAdbDevices(...args) {
+  return deviceApi().getAdbDevices(...args);
+}
+function getUsableDeviceIds(...args) {
+  return deviceApi().getUsableDeviceIds(...args);
 }
 function fetchDeviceProperty(...args) {
   return deviceApi().fetchDeviceProperty(...args);
@@ -22,6 +25,9 @@ function getDeviceSerial(...args) {
 }
 function getSelectedDeviceId(...args) {
   return deviceApi().getSelectedDeviceId(...args);
+}
+function resolveTargetDeviceId(...args) {
+  return deviceApi().resolveTargetDeviceId(...args);
 }
 function isTcpEndpoint(...args) {
   return deviceApi().isTcpEndpoint(...args);
@@ -176,7 +182,7 @@ async function discoverMdnsServices() {
 }
 
 async function dropUnsolicitedWirelessConnections(before) {
-  const after = await listAdbDevices();
+  const after = await getAdbDevices();
   for (const [id, status] of after) {
     if (before.has(id)) continue;
     if (status !== 'device' && status !== 'offline') continue;
@@ -238,7 +244,7 @@ async function getWirelessDeviceList(options = {}) {
     if (!discover) {
       return buildWirelessDeviceList({pairing: [], connect: [], available: true});
     }
-    const before = await listAdbDevices();
+    const before = await getAdbDevices();
     const discovered = await discoverMdnsServices();
     // 部分 ADB 扫到无线调试会自动 connect；此处 disconnect 扫描带来的新连接
     await dropUnsolicitedWirelessConnections(before);
@@ -251,7 +257,8 @@ async function getWirelessDeviceList(options = {}) {
 }
 
 async function buildWirelessDeviceList({pairing, connect, available}) {
-  const adbMap = await listAdbDevices();
+  const adbMap = await getAdbDevices();
+  const usableIds = new Set(getUsableDeviceIds(adbMap));
   const connectedIds = new Set();
   adbMap.forEach((status, id) => {
     if (status === 'device') connectedIds.add(id);
@@ -340,9 +347,11 @@ async function buildWirelessDeviceList({pairing, connect, available}) {
   });
 
   // 连上之后手机往往不再广播 mDNS。删掉历史后，还得从 adb devices 里把这路 TCP 补回来。
-  const extraItems = await Promise.all([...adbMap].map(async ([id, status]) => {
-    if (status === 'offline') return null;
-    if (isWirelessDebugAlias(id) && status === 'device') {
+  const extraItems = await Promise.all([...adbMap].map(async ([id]) => {
+    // 只把真正可用的 ADB 设备补充到无线列表；offline/unauthorized
+    // 仍保留在 adbMap 中，供断开清理等底层逻辑使用。
+    if (!usableIds.has(id)) return null;
+    if (isWirelessDebugAlias(id)) {
       const serial = parseAdbAliasSerial(id) || '';
       if (serial && items.some(item => item.serial === serial && (item.mode || 'wireless-debug') === 'wireless-debug')) {
         return null;
@@ -369,26 +378,24 @@ async function buildWirelessDeviceList({pairing, connect, available}) {
     const mode = guessWirelessMode(id);
     let title = id;
     let serial = '';
-    if (status === 'device') {
-      serial = (await getDeviceSerial(id)) || '';
-      if (serial && items.some(item => item.serial === serial && (item.mode || 'wireless-debug') === mode)) {
-        return null;
-      }
-      title = preferDeviceName([
-        await findKnownDeviceName(serial, namedDevices, connectedIds),
-        await fetchDeviceProperty(id, 'ro.product.model'),
-        serial,
-        id
-      ], serial, id);
+    serial = (await getDeviceSerial(id)) || '';
+    if (serial && items.some(item => item.serial === serial && (item.mode || 'wireless-debug') === mode)) {
+      return null;
     }
+    title = preferDeviceName([
+      await findKnownDeviceName(serial, namedDevices, connectedIds),
+      await fetchDeviceProperty(id, 'ro.product.model'),
+      serial,
+      id
+    ], serial, id);
     return {
       key: id,
       title,
       endpoint: id,
-      adbId: status === 'device' ? id : '',
+      adbId: id,
       serial,
       mode,
-      state: status === 'device' ? 'connected' : 'disconnected',
+      state: 'connected',
       remembered: false
     };
   }));
@@ -421,7 +428,7 @@ async function connectWirelessDevice(endpoint, metadata = null) {
     const mode = metadata.mode || 'wireless-debug';
     const liveId = mode === 'adb-wifi'
       ? target
-      : (findLiveAdbId(target, serial, mode, await listAdbDevices()) || '');
+      : (findLiveAdbId(target, serial, mode, await getAdbDevices()) || '');
     await rememberWirelessDevice({
       endpoint: target,
       adbId: liveId,
@@ -434,13 +441,13 @@ async function connectWirelessDevice(endpoint, metadata = null) {
 }
 
 async function disconnectWirelessDevice(target, metadata = {}) {
-  const adbMap = await listAdbDevices();
+  const adbMap = await getAdbDevices();
   const endpoint = metadata.endpoint || (isTcpEndpoint(target) ? target : '');
   const serial = metadata.serial || parseAdbAliasSerial(target) || parseAdbAliasSerial(metadata.adbId) || '';
   const adbId = metadata.adbId || target;
   const mode = metadata.mode || (isTcpEndpoint(endpoint || target) ? guessWirelessMode(endpoint || target) : 'wireless-debug');
   const query = {adbId, endpoint, serial, mode};
-  const liveIds = listLiveWirelessIds(adbMap, query);
+  const liveIds = getLiveWirelessIds(adbMap, query);
 
   // 列表可能还显示已连接，但 ADB 会话已经没了
   if (liveIds.length === 0) return 'already disconnected';
@@ -463,7 +470,7 @@ async function disconnectWirelessDevice(target, metadata = {}) {
     await tryOne(endpoint);
   }
 
-  const remaining = listLiveWirelessIds(await listAdbDevices(), query);
+  const remaining = getLiveWirelessIds(await getAdbDevices(), query);
   if (remaining.length) {
     throw lastError || new Error(`无法断开 ${remaining[0]}`);
   }
@@ -596,8 +603,8 @@ async function getDeviceWifiAddress(deviceId) {
 }
 
 async function enableAdbWifi(deviceId = null) {
-  const targetDeviceId = deviceId || getSelectedDeviceId();
-  if (!targetDeviceId) throw new Error('请先连接并选择一个 USB 设备');
+  const targetDeviceId = await resolveTargetDeviceId(deviceId);
+  if (!targetDeviceId) throw new Error('请先连接一个 USB 设备');
   if (!isUsbDeviceId(targetDeviceId)) throw new Error('请选择 USB 连接的设备');
 
   const ip = await getDeviceWifiAddress(targetDeviceId);
@@ -629,7 +636,7 @@ function findLiveAdbId(endpoint, serial, mode, adbMap) {
   return null;
 }
 
-function listLiveWirelessIds(adbMap, {adbId, endpoint, serial, mode}) {
+function getLiveWirelessIds(adbMap, {adbId, endpoint, serial, mode}) {
   const ids = [];
   const add = id => {
     if (id && adbMap.has(id) && !ids.includes(id)) ids.push(id);

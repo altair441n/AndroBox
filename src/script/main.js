@@ -173,7 +173,7 @@ async function updateYadbStatus() {
 
   if (!deviceId) {
     lastYadbCheckedDeviceId = null;
-    statusElement.textContent = '请先连接并选择一个设备。';
+    statusElement.textContent = '请先连接一个设备。';
     statusElement.className = 'alert alert-warning';
     installButton.textContent = '安装';
     installButton.disabled = true;
@@ -245,7 +245,7 @@ function updateClipboardSyncUI({ready, reason} = {}) {
   }
 
   if (reason === 'no-device') {
-    hint.textContent = '请先连接并选择一个设备，然后在设置页安装 YADB。';
+    hint.textContent = '请先连接一个设备，然后在设置页安装 YADB。';
   } else if (reason === 'outdated') {
     hint.textContent = '当前设备的 YADB 需要更新，请先到设置页更新后再使用剪贴板同步。';
   } else if (reason === 'checking') {

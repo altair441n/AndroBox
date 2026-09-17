@@ -31,8 +31,14 @@ function parseAdbDevicesOutput(output) {
   return devices;
 }
 
+function getUsableDeviceIds(adbMap) {
+  return [...adbMap.entries()]
+    .filter(([, status]) => status === 'device')
+    .map(([id]) => id);
+}
+
 // adb devices（async）
-async function listAdbDevices() {
+async function getAdbDevices() {
   try {
     const output = await execAdb(['devices'], {timeout: 3000});
     return parseAdbDevicesOutput(output);
@@ -125,33 +131,14 @@ function getConnectionKind(deviceId) {
   return '无线调试';
 }
 
-// 已连接设备列表（async）
-async function getConnectedDevices() {
+// 获取当前可用设备详情
+async function getConnectedDevices(adbMap = null) {
   try {
-    const adbMap = await listAdbDevices();
-    const ids = [];
-    adbMap.forEach((status, id) => {
-      if (status === 'device' || status === 'unauthorized' || status === 'offline') ids.push(id);
-    });
+    const statusMap = adbMap || await getAdbDevices();
+    const ids = getUsableDeviceIds(statusMap);
     const devices = await Promise.all(ids.map(async id => {
-      const status = adbMap.get(id);
-      if (status !== 'device') {
-        return {
-          id,
-          status,
-          androidVersion: null,
-          sdkVersion: null,
-          model: null,
-          manufacturer: null,
-          deviceName: null,
-          cpuAbi: null,
-          screenResolution: null,
-          screenDensity: null,
-          batteryLevel: null
-        };
-      }
       const details = await fetchDeviceDetails(id);
-      return {id, status, ...details};
+      return {id, status: 'device', ...details};
     }));
     return devices;
   } catch (error) {
@@ -208,14 +195,17 @@ function resolvePreferredDeviceId(devices, preferredId) {
   return matched ? matched.id : null;
 }
 
-// 刷新设备列表：并发请求合并为串行；quiet 跳过 loading，传输签名未变可提前返回
+// 刷新设备列表：并发请求合并为串行；quiet 省略 loading，传输状态保持时复用详情
 let deviceListRefreshInflight = null;
 let deviceListRefreshQueued = null; // {preferredId, quiet}
 let deviceMonitorRefreshTimer = null;
 let lastDeviceListFingerprint = '';
 let lastTransportSignature = '';
-// showLoading 会替换 #device-list 内容；缓存当前选中设备 ID
-let selectedDeviceIdCache = null;
+// 设备选择状态独立于 DOM；DOM 只负责渲染这个状态
+const deviceState = {
+  devices: [],
+  selectedId: null
+};
 
 function buildTransportSignature(adbMap) {
   return [...adbMap.entries()]
@@ -242,14 +232,7 @@ function buildDeviceListFingerprint(devices, selectedId) {
     .join('|');
 }
 
-function listOnlineDeviceIds(adbMap) {
-  return [...adbMap.entries()]
-    .filter(([, status]) => status === 'device')
-    .map(([id]) => id);
-}
-
 function updateInstallDeviceBanner(deviceId, deviceName) {
-  selectedDeviceIdCache = deviceId || null;
   const hasDevice = Boolean(deviceId);
   const currentPanel = document.getElementById('install-current-device');
   const noDevicePanel = document.getElementById('install-no-device');
@@ -260,13 +243,13 @@ function updateInstallDeviceBanner(deviceId, deviceName) {
   if (noDevicePanel) noDevicePanel.style.display = hasDevice ? 'none' : 'block';
 
   if (idEl) {
-    const nextId = deviceId || '未选择设备';
+    const nextId = deviceId || '没有可用设备';
     if (idEl.textContent !== nextId) idEl.textContent = nextId;
     if (deviceId) idEl.title = deviceId;
     else idEl.removeAttribute('title');
   }
   if (nameEl) {
-    const nextName = deviceName || '未选择设备';
+    const nextName = deviceName || '没有可用设备';
     if (nameEl.textContent !== nextName) nameEl.textContent = nextName;
   }
 }
@@ -292,9 +275,9 @@ async function refreshDeviceList(preferredId = null, options = {}) {
   deviceListRefreshInflight = (async () => {
     const previousSelectedDeviceId = getSelectedDeviceId();
     try {
-      // quiet：adb devices 传输签名未变则返回
+      const adbMap = await getAdbDevices();
+      // 传输状态保持时复用现有设备详情
       if (quiet && preferredId == null) {
-        const adbMap = await listAdbDevices();
         const transportSig = buildTransportSignature(adbMap);
         if (transportSig === lastTransportSignature && lastDeviceListFingerprint) {
           return;
@@ -302,12 +285,13 @@ async function refreshDeviceList(preferredId = null, options = {}) {
         lastTransportSignature = transportSig;
       }
 
-      const devices = await getConnectedDevices();
+      const devices = await getConnectedDevices(adbMap);
 
       if (devices.length === 0) {
         lastDeviceListFingerprint = '';
         lastTransportSignature = '';
-        selectedDeviceIdCache = null;
+        deviceState.devices = [];
+        deviceState.selectedId = null;
         if (!quiet) removeLoading(deviceList);
         deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
         updateInstallDeviceBanner(null, null);
@@ -323,18 +307,15 @@ async function refreshDeviceList(preferredId = null, options = {}) {
         );
       }
 
-      const selectedId = resolvePreferredDeviceId(devices, preferredId)
-        || (previousSelectedDeviceId && devices.some(device => device.id === previousSelectedDeviceId)
-          ? previousSelectedDeviceId
-          : (selectedDeviceIdCache && devices.some(device => device.id === selectedDeviceIdCache)
-            ? selectedDeviceIdCache
-            : devices[0].id));
+      const selectedId = chooseDeviceId(devices, preferredId, previousSelectedDeviceId);
+      deviceState.devices = devices;
+      deviceState.selectedId = selectedId;
 
       const fingerprint = buildDeviceListFingerprint(devices, selectedId);
       const selectedDevice = devices.find(device => device.id === selectedId);
       const displayName = (selectedDevice && (selectedDevice.deviceName || selectedDevice.model)) || '未知设备';
 
-      // quiet：详情指纹未变则只同步安装页横幅
+      // quiet：详情指纹保持时只同步安装页横幅
       if (quiet && fingerprint === lastDeviceListFingerprint) {
         updateInstallDeviceBanner(selectedId, displayName);
         return;
@@ -429,6 +410,7 @@ async function refreshDeviceList(preferredId = null, options = {}) {
             const deviceItem = this.closest('.device-item');
             const deviceId = deviceItem.getAttribute('data-device-id');
             const deviceName = deviceItem.getAttribute('data-device-name');
+            deviceState.selectedId = deviceId;
             updateInstallDeviceBanner(deviceId, deviceName);
             lastDeviceListFingerprint = '';
             if (window.services.updateYadbStatus) window.services.updateYadbStatus();
@@ -470,52 +452,49 @@ async function waitForDeviceListRefreshIdle() {
 }
 
 function getSelectedDeviceId() {
-  const selectedDevice = document.querySelector('.device-item.selected');
-  if (selectedDevice) {
-    const deviceId = selectedDevice.getAttribute('data-device-id');
-    selectedDeviceIdCache = deviceId;
-    return deviceId;
-  }
-  return selectedDeviceIdCache;
+  return deviceState.selectedId;
 }
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function chooseDeviceId(devices, preferredId = null, currentId = null) {
+  const preferred = resolvePreferredDeviceId(devices, preferredId);
+  if (preferred) return preferred;
+
+  const current = resolvePreferredDeviceId(devices, currentId);
+  if (current) return current;
+
+  return devices[0] ? devices[0].id : null;
 }
 
-async function listOnlineDeviceIdsNow() {
-  return listOnlineDeviceIds(await listAdbDevices());
-}
-
-// adb devices → 在线 ID；已选中且在线优先；仅一台在线则用之并后台 refreshDeviceList；空列表 350ms 后再查一次
+// 设备状态由统一选择逻辑维护，目标设备解析不依赖 DOM
 async function resolveTargetDeviceId(explicitId = null) {
   if (explicitId) return explicitId;
 
-  let online = await listOnlineDeviceIdsNow();
-  if (online.length === 0) {
-    await sleep(350);
-    online = await listOnlineDeviceIdsNow();
+  if (deviceListRefreshInflight) await waitForDeviceListRefreshIdle();
+
+  const adbMap = await getAdbDevices();
+  const devices = getUsableDeviceIds(adbMap)
+    .map(id => ({id, status: 'device'}));
+  const selectedId = chooseDeviceId(devices, null, deviceState.selectedId);
+
+  if (selectedId) {
+    const stateHasDevice = deviceState.devices.some(device => device.id === selectedId);
+    const stateIds = deviceState.devices.map(device => device.id).sort().join('|');
+    const currentIds = devices.map(device => device.id).sort().join('|');
+    deviceState.selectedId = selectedId;
+    if (!stateHasDevice || stateIds !== currentIds) {
+      refreshDeviceList(selectedId, {quiet: true}).catch(error => {
+        console.error('同步设备列表失败:', error);
+      });
+    }
+    return selectedId;
   }
 
-  if (online.length === 0) {
-    selectedDeviceIdCache = null;
-    throw new Error('请先连接并选择一个设备');
-  }
-
-  const selected = getSelectedDeviceId();
-  if (selected && online.includes(selected)) {
-    return selected;
-  }
-
-  if (online.length === 1) {
-    selectedDeviceIdCache = online[0];
-    refreshDeviceList(online[0], {quiet: true}).catch(error => {
-      console.error('同步设备列表失败:', error);
-    });
-    return online[0];
-  }
-
-  throw new Error('当前连接了多台设备，请先在设备信息页选定一台');
+  deviceState.devices = [];
+  deviceState.selectedId = null;
+  refreshDeviceList(null, {quiet: true}).catch(error => {
+    console.error('同步设备列表失败:', error);
+  });
+  throw new Error('请先连接一个设备');
 }
 
 function ensureSelectedDeviceId(explicitId = null) {
@@ -523,9 +502,9 @@ function ensureSelectedDeviceId(explicitId = null) {
 }
 
 function getSelectedDeviceSdk() {
-  const selectedDevice = document.querySelector('.device-item.selected');
+  const selectedDevice = deviceState.devices.find(device => device.id === deviceState.selectedId);
   if (!selectedDevice) return null;
-  const sdk = Number(selectedDevice.getAttribute('data-device-sdk'));
+  const sdk = Number(selectedDevice.sdkVersion);
   return Number.isInteger(sdk) ? sdk : null;
 }
 
@@ -621,10 +600,12 @@ module.exports = {
   getSelectedDeviceSdk,
   startDeviceMonitor,
   stopDeviceMonitor,
-  listAdbDevices,
+  getAdbDevices,
   fetchDeviceProperty,
   getDeviceSerial,
   parseAdbDevicesOutput,
+  getUsableDeviceIds,
+  chooseDeviceId,
   isTcpEndpoint,
   isUsbDeviceId,
   isWirelessDebugAlias,

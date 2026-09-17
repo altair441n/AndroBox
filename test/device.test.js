@@ -9,7 +9,9 @@ const {
   parseAdbAliasSerial,
   isAdbWifiTransport,
   isWirelessDebugTransport,
-  getConnectionKind
+  getConnectionKind,
+  getUsableDeviceIds,
+  chooseDeviceId
 } = require('../src/script/device');
 
 describe('device id helpers', () => {
@@ -25,6 +27,7 @@ describe('device id helpers', () => {
     assert.equal(map.get('1A2B3C4D'), 'device');
     assert.equal(map.get('192.168.1.8:5555'), 'offline');
     assert.equal(map.has('bad'), false);
+    assert.deepEqual(getUsableDeviceIds(map), ['emulator-5554', '1A2B3C4D']);
   });
 
   it('classifies transports', () => {
@@ -42,5 +45,14 @@ describe('device id helpers', () => {
     assert.equal(getConnectionKind('emulator-5554'), '模拟器');
     assert.equal(getConnectionKind('10.0.0.1:5555'), 'ADB Wi-Fi');
     assert.equal(getConnectionKind('1A2B3C4D'), 'USB');
+  });
+
+  it('selects a usable device without reading the DOM', () => {
+    const devices = [
+      {id: 'device-a', status: 'device'},
+      {id: 'device-b', status: 'device'}
+    ];
+    assert.equal(chooseDeviceId(devices, null, 'device-b'), 'device-b');
+    assert.equal(chooseDeviceId(devices, null, 'missing'), 'device-a');
   });
 });

@@ -190,7 +190,7 @@ function orderBaseFirst(apkFiles) {
 
 async function installApkPaths(deviceId, apkFiles, options) {
   const {flags, launchPackageName} = toAdbInstallFlags(options);
-  if (!deviceId) throw new Error('未选择设备');
+  if (!deviceId) throw new Error('请先连接一个设备');
   if (!apkFiles.length) throw new Error('未找到可安装的 APK 文件');
 
   const args = apkFiles.length === 1
@@ -447,19 +447,6 @@ function installApk(filePath, sourceButton) {
       const errorMsg = error.toString();
       showError(apkCard, errorMsg, 0); // 0 表示不自动移除
       console.error('安装 APK 出错:', error);
-
-      // 如果是未选择设备的错误，添加一个按钮允许用户跳转到设备页面
-      if (/未选择设备|请先连接并选择一个设备|多台设备/.test(errorMsg)) {
-        // 添加跳转到设备页面的按钮
-        const deviceBtn = document.createElement('button');
-        deviceBtn.innerText = '前往设备页面选择设备';
-        deviceBtn.className = 'btn btn-primary mt-3';
-        deviceBtn.addEventListener('click', function () {
-          // 切换到设备标签页
-          document.querySelector('.tab-button[data-tab="devices"]').click();
-        });
-        apkCard.appendChild(deviceBtn);
-      }
 
       throw error;
     });
