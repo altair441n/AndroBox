@@ -94,17 +94,41 @@ async function checkYadb(deviceId = null) {
   };
 }
 
-async function pushYadb(deviceId) {
-  const targetDeviceId = await requireDevice(deviceId);
+function isInsideAsar(filePath) {
+  return /\.asar([\\/]|$)/.test(filePath);
+}
+
+async function resolveYadbPathForAdb() {
   try {
     await fsp.access(YADB_LOCAL_PATH);
   } catch (error) {
     throw new Error(`YADB 本地文件不存在: ${YADB_LOCAL_PATH}`);
   }
-  await execAdb(
-    withDevice(targetDeviceId, ['push', YADB_LOCAL_PATH, YADB_REMOTE_PATH]),
-    yadbExecOptions({timeout: 120000})
-  );
+  if (!isInsideAsar(YADB_LOCAL_PATH)) {
+    return {filePath: YADB_LOCAL_PATH, cleanup: async () => {}};
+  }
+  // Electron 能读 asar，但 adb push 走系统 stat，必须先拷到真实文件
+  const filePath = path.join(os.tmpdir(), `androbox-yadb-push-${process.pid}.bin`);
+  await fsp.copyFile(YADB_LOCAL_PATH, filePath);
+  return {
+    filePath,
+    cleanup: async () => {
+      try { await fsp.unlink(filePath); } catch (error) {}
+    }
+  };
+}
+
+async function pushYadb(deviceId) {
+  const targetDeviceId = await requireDevice(deviceId);
+  const local = await resolveYadbPathForAdb();
+  try {
+    await execAdb(
+      withDevice(targetDeviceId, ['push', local.filePath, YADB_REMOTE_PATH]),
+      yadbExecOptions({timeout: 120000})
+    );
+  } finally {
+    await local.cleanup();
+  }
   remoteYadbHashCache.delete(targetDeviceId);
   return checkYadb(targetDeviceId);
 }
