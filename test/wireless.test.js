@@ -51,4 +51,20 @@ describe('wireless helpers', () => {
       'Pixel 3a'
     );
   });
+
+  it('requires device status for a live wireless connection', () => {
+    const {findLiveAdbId} = require('../src/script/wireless');
+    const map = new Map([
+      ['10.0.0.1:5555', 'unauthorized'],
+      ['10.0.0.2:5555', 'offline'],
+      ['10.0.0.3:5555', 'device'],
+      ['adb-SERIAL-xx', 'unauthorized'],
+      ['10.0.0.4:37123', 'device']
+    ]);
+    assert.equal(findLiveAdbId('10.0.0.1:5555', 'SERIAL', 'adb-wifi', map), null);
+    assert.equal(findLiveAdbId('10.0.0.2:5555', 'SERIAL', 'adb-wifi', map), null);
+    assert.equal(findLiveAdbId('10.0.0.3:5555', 'SERIAL', 'adb-wifi', map), '10.0.0.3:5555');
+    assert.equal(findLiveAdbId('10.0.0.4:37123', 'SERIAL', 'wireless-debug', map), '10.0.0.4:37123');
+    assert.equal(findLiveAdbId('adb-SERIAL-xx', 'SERIAL', 'wireless-debug', map), null);
+  });
 });

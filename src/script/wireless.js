@@ -346,10 +346,9 @@ async function buildWirelessDeviceList({pairing, connect, available}) {
     claimedEndpoints.add(item.endpoint);
   });
 
-  // 连上之后手机往往不再广播 mDNS。删掉历史后，还得从 adb devices 里把这路 TCP 补回来。
+  // 连上后手机常停掉 mDNS；历史被删时，从 adb devices 把 status=device 的无线会话补回列表。
   const extraItems = await Promise.all([...adbMap].map(async ([id]) => {
-    // 只把真正可用的 ADB 设备补充到无线列表；offline/unauthorized
-    // 仍保留在 adbMap 中，供断开清理等底层逻辑使用。
+    // 列表只展示可用设备；完整 adbMap 留给断开等底层逻辑。
     if (!usableIds.has(id)) return null;
     if (isWirelessDebugAlias(id)) {
       const serial = parseAdbAliasSerial(id) || '';
@@ -416,19 +415,28 @@ async function buildWirelessDeviceList({pairing, connect, available}) {
   return {available, items: uniqueItems};
 }
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// 以 adb devices 的 device 状态判定连接成功，成功后再写入历史。
+// adb connect 的 connected / already connected 文案不足以证明已授权可用。
 async function connectWirelessDevice(endpoint, metadata = null) {
   const target = normalizeEndpoint(endpoint);
   const output = await execAdbOrThrow(['connect', target], `无法连接 ${target}`);
   if (!/connected to|already connected to/i.test(output)) {
     throw new Error(formatAdbError(output, `无法连接 ${target}`));
   }
+  const mode = (metadata && metadata.mode) || guessWirelessMode(target);
+  const serialHint = (metadata && metadata.serial) || '';
+  const liveId = findLiveAdbId(target, serialHint, mode, await getAdbDevices());
+  if (!liveId) {
+    try { await disconnectAdbTarget(target); } catch (error) {}
+    throw new Error('请先连接一个设备');
+  }
   if (metadata) {
-    const serial = metadata.serial || await getDeviceSerial(target);
-    const model = await fetchDeviceProperty(target, 'ro.product.model');
-    const mode = metadata.mode || 'wireless-debug';
-    const liveId = mode === 'adb-wifi'
-      ? target
-      : (findLiveAdbId(target, serial, mode, await getAdbDevices()) || '');
+    const serial = serialHint || (await getDeviceSerial(liveId)) || '';
+    const model = await fetchDeviceProperty(liveId, 'ro.product.model');
     await rememberWirelessDevice({
       endpoint: target,
       adbId: liveId,
@@ -608,11 +616,12 @@ async function enableAdbWifi(deviceId = null) {
   if (!isUsbDeviceId(targetDeviceId)) throw new Error('请选择 USB 连接的设备');
 
   const ip = await getDeviceWifiAddress(targetDeviceId);
+  const serial = (await getDeviceSerial(targetDeviceId)) || '';
   const name = (await fetchDeviceProperty(targetDeviceId, 'ro.product.model')) || targetDeviceId;
   const tcpipOutput = await execAdbOrThrow(['-s', targetDeviceId, 'tcpip', '5555'], '无法开启 ADB Wi-Fi');
-  await new Promise(resolve => setTimeout(resolve, 1000));
+  await sleep(1000);
   const endpoint = `${ip}:5555`;
-  const connectOutput = await connectWirelessDevice(endpoint, {name, mode: 'adb-wifi'});
+  const connectOutput = await connectWirelessDevice(endpoint, {name, serial, mode: 'adb-wifi'});
   return {endpoint, output: `${tcpipOutput}\n${connectOutput}`};
 }
 
@@ -761,6 +770,7 @@ module.exports = {
   disconnectWirelessDevice,
   pairWirelessWithCode,
   enableAdbWifi,
+  findLiveAdbId,
   parseMdnsSerial,
   endpointHost,
   findConnectEndpoint,

@@ -107,7 +107,7 @@ async function resolveYadbPathForAdb() {
   if (!isInsideAsar(YADB_LOCAL_PATH)) {
     return {filePath: YADB_LOCAL_PATH, cleanup: async () => {}};
   }
-  // Electron 能读 asar，但 adb push 走系统 stat，必须先拷到真实文件
+  // asar 内路径需先拷到临时文件，adb push 才能读取
   const filePath = path.join(os.tmpdir(), `androbox-yadb-push-${process.pid}.bin`);
   await fsp.copyFile(YADB_LOCAL_PATH, filePath);
   return {
