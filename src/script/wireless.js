@@ -419,6 +419,48 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+// adb connect 返回后，握手完成前 adb devices 常是 offline。这段时间拆连接会让第一次失败。
+const CONNECT_SETTLE_TIMEOUT_MS = 5000;
+const CONNECT_SETTLE_INTERVAL_MS = 400;
+
+function connectSettleDecision(status) {
+  if (status === 'device') return 'ready';
+  if (status === 'unauthorized') return 'unauthorized';
+  return 'pending';
+}
+
+function wirelessTransportStatus(endpoint, serial, mode, adbMap) {
+  if (!adbMap) return '';
+  if (endpoint && adbMap.has(endpoint)) return adbMap.get(endpoint);
+  if (mode === 'adb-wifi' || !serial) return '';
+  for (const [id, status] of adbMap) {
+    if (!isWirelessDebugTransport(id)) continue;
+    if (parseAdbAliasSerial(id) === serial) return status;
+  }
+  return '';
+}
+
+async function waitForLiveAdbId(target, serialHint, mode) {
+  const deadline = Date.now() + CONNECT_SETTLE_TIMEOUT_MS;
+  let unauthorized = false;
+  while (true) {
+    const adbMap = await getAdbDevices();
+    const liveId = findLiveAdbId(target, serialHint, mode, adbMap);
+    if (liveId) return liveId;
+    if (connectSettleDecision(wirelessTransportStatus(target, serialHint, mode, adbMap)) === 'unauthorized') {
+      unauthorized = true;
+    }
+    if (Date.now() >= deadline) {
+      if (unauthorized) {
+        throw new Error(formatAdbError('unauthorized'));
+      }
+      try { await disconnectAdbTarget(target); } catch (error) {}
+      throw new Error(`无法连接 ${target}`);
+    }
+    await sleep(CONNECT_SETTLE_INTERVAL_MS);
+  }
+}
+
 // 以 adb devices 的 device 状态判定连接成功，成功后再写入历史。
 // adb connect 的 connected / already connected 文案不足以证明已授权可用。
 async function connectWirelessDevice(endpoint, metadata = null) {
@@ -429,11 +471,7 @@ async function connectWirelessDevice(endpoint, metadata = null) {
   }
   const mode = (metadata && metadata.mode) || guessWirelessMode(target);
   const serialHint = (metadata && metadata.serial) || '';
-  const liveId = findLiveAdbId(target, serialHint, mode, await getAdbDevices());
-  if (!liveId) {
-    try { await disconnectAdbTarget(target); } catch (error) {}
-    throw new Error('请先连接一个设备');
-  }
+  const liveId = await waitForLiveAdbId(target, serialHint, mode);
   if (metadata) {
     const serial = serialHint || (await getDeviceSerial(liveId)) || '';
     const model = await fetchDeviceProperty(liveId, 'ro.product.model');
@@ -771,6 +809,7 @@ module.exports = {
   pairWirelessWithCode,
   enableAdbWifi,
   findLiveAdbId,
+  connectSettleDecision,
   parseMdnsSerial,
   endpointHost,
   findConnectEndpoint,

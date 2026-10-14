@@ -67,4 +67,12 @@ describe('wireless helpers', () => {
     assert.equal(findLiveAdbId('10.0.0.4:37123', 'SERIAL', 'wireless-debug', map), '10.0.0.4:37123');
     assert.equal(findLiveAdbId('adb-SERIAL-xx', 'SERIAL', 'wireless-debug', map), null);
   });
+
+  it('waits out offline handshake and leaves unauthorized connected', () => {
+    const {connectSettleDecision} = require('../src/script/wireless');
+    assert.equal(connectSettleDecision('device'), 'ready');
+    assert.equal(connectSettleDecision('offline'), 'pending');
+    assert.equal(connectSettleDecision('unauthorized'), 'unauthorized');
+    assert.equal(connectSettleDecision(''), 'pending');
+  });
 });
