@@ -574,10 +574,10 @@ function pickPairingService(discovered, hintEndpoint, serial) {
 function formatPairError(text, endpoint) {
   const raw = compactAdbText(text);
   if (/wrong password|incorrect|failed to pair|unable to pair/i.test(raw)) {
-    return '配对失败，请检查六位码是否正确';
+    return '请检查六位码是否正确';
   }
   if (/protocol fault|couldn't read status|connection reset/i.test(raw)) {
-    return '配对中断。请保持手机配对码页面开着，确认用的是页面上的端口后再试';
+    return '配对中断，请保持配对码页面开启后重试';
   }
   return formatAdbError(raw, endpoint ? `无法配对 ${endpoint}` : '无线调试配对失败');
 }
@@ -601,7 +601,7 @@ async function pairWirelessWithCode(pairingCode, hintEndpoint = null, serial = n
     discovered = await discoverMdnsServices();
   }
   if (discovered.pairing.length === 0) {
-    throw new Error('没有发现待配对设备。请在手机上打开「使用配对码配对设备」，再点配对');
+    throw new Error('没有发现待配对设备');
   }
 
   const pairing = pickPairingService(discovered, hintEndpoint, serial);
@@ -628,7 +628,7 @@ async function pairWirelessWithCode(pairingCode, hintEndpoint = null, serial = n
     const again = await discoverMdnsServices();
     connectEndpoint = findConnectEndpoint(pairing.serial, again.connect, hintEndpoint || pairing.endpoint);
   }
-  if (!connectEndpoint) throw new Error('配对成功，但还没发现连接地址，请稍后再点扫描并连接');
+  if (!connectEndpoint) throw new Error('配对成功，但未发现连接地址，请稍后扫描并连接');
 
   await connectWirelessDevice(connectEndpoint, {mode: 'wireless-debug', serial: pairing.serial});
   return {endpoint: connectEndpoint};

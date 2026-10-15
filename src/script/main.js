@@ -301,7 +301,8 @@ function closePairModal() {
 function needsPairingDialog(error, mode) {
   if (mode === 'adb-wifi') return false;
   const text = `${error && error.details || ''} ${error && error.message || ''}`;
-  return /尚未配对|未授权|failed to connect|unable to connect|failed to authenticate|unauthorized/i.test(text);
+  // 与 formatAdbError 短文案对齐；连接被拒绝/网络类不弹配对窗
+  return /连接失败|设备未授权|未授权|failed to connect|unable to connect|failed to authenticate|unauthorized/i.test(text);
 }
 
 function pairContextFromItem(item) {
@@ -597,7 +598,7 @@ function bindExecutablePicker(buttonId, inputId, title) {
 function refreshWirelessPanel(options = {}) {
   ensureWirelessListDelegation();
   return refreshWirelessDeviceList(options).catch(error => {
-    services.showToast(`无线设备状态刷新失败: ${error.details || error.message}`);
+    services.showToast(`刷新失败: ${error.details || error.message}`);
   });
 }
 
@@ -856,7 +857,7 @@ function bindEvents() {
         services.refreshDeviceList(result.endpoint);
         refreshWirelessPanel({discover: true});
       } catch (error) {
-        services.showToast(`ADB Wi-Fi 连接失败: ${error.details || error.message}`);
+        services.showToast(`连接失败: ${error.details || error.message}`);
       }
     });
   });
