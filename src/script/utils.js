@@ -53,7 +53,7 @@ function initTabs() {
   });
 }
 
-// 显示加载提示（挂在容器上，避免全局 #loading 互相踩）
+// 显示加载提示（挂在传入容器上，各页面独立）
 function showLoading(container, message = '正在加载...') {
   if (!container) return null;
   removeLoading(container);

@@ -23,12 +23,18 @@
   outline: none !important;
 }
 
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   line-height: 1.6;
   color: #333;
   background-color: #f8f9fa;
-  padding: 20px;
+  padding: 8px 0 0;
   /* 默认 user-select:none；可复制区域见下方白名单 */
   -webkit-user-select: none;
   user-select: none;
@@ -46,7 +52,11 @@ textarea,
 .permission-list,
 .remembered-device-meta,
 #apk-info td:last-child,
-.signature-cell {
+.signature-cell,
+.file-shared-hint,
+.file-path,
+.file-entry,
+.app-tip.is-select {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -75,15 +85,21 @@ textarea,
 }
 
 .container {
-  max-width: 800px;
-  margin: 0 auto
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 h1, h2, h3 {
   margin-bottom: 15px
 }
 
-/* 卡片内章节标题：略小于 Bootstrap 默认 h3，避免显得过大 */
+/* 卡片内章节标题：略小于 Bootstrap 默认 h3 */
 .card > h3,
 .section-header h3 {
   font-size: 1.15rem;
@@ -172,8 +188,8 @@ h1, h2, h3 {
   pointer-events: none;
 }
 
-/* 执行中的按钮：文字留在原位但透明，宽度不变，转圈压在中间。
-   Bootstrap 给 .btn 加了 color 过渡，不关掉文字要淡出 150ms，短任务里会连着转圈一起看见。 */
+/* 执行中的按钮文字留在原位并透明，宽度不变，转圈叠在中间。
+   关掉 Bootstrap .btn 的 color 过渡后，短任务只显示转圈。 */
 .btn.is-busy {
   position: relative;
   color: transparent !important;
@@ -264,28 +280,41 @@ th {
 }
 
 .tab-container {
-  margin-bottom: 20px
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .tab-buttons {
   display: flex;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-  border-bottom: 1px solid #ddd
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  /* 与下方内容同一列：右侧留出 20px 间距和滚动条槽 */
+  width: min(800px, calc(100% - 55px));
+  margin: 0 0 10px max(20px, calc((100% - 815px) / 2));
+  border-bottom: 1px solid #ddd;
+  background-color: #f8f9fa;
 }
 
 .dark-mode .tab-buttons {
-  border-bottom: 1px solid #444
+  border-bottom: 1px solid #444;
+  background-color: #222;
 }
 
 .tab-button {
-  padding: 10px 15px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 4px;
   cursor: pointer;
   background-color: transparent;
   border: none;
   border-bottom: 2px solid transparent;
-  margin-right: 5px;
+  margin-right: 0;
   color: #333;
+  font-size: 13px;
+  white-space: nowrap;
   outline: none !important;
   display: flex;
   align-items: center;
@@ -294,9 +323,13 @@ th {
 }
 
 .tab-icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 8px;
+  width: 15px;
+  height: 15px;
+  margin-right: 4px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask: var(--tab-icon) center / contain no-repeat;
+  mask: var(--tab-icon) center / contain no-repeat;
 }
 
 .dark-mode .tab-button {
@@ -304,11 +337,16 @@ th {
 }
 
 .tab-button.active {
+  color: #007bff;
   border-bottom: 2px solid #007bff;
   font-weight: bold
 }
 
-/* 确保在键盘导航时也不会显示焦点边框 */
+.dark-mode .tab-button.active {
+  color: #6ea8fe;
+  border-bottom-color: #6ea8fe;
+}
+
 .tab-button:focus,
 .tab-button:focus-visible,
 .tab-button:focus-within {
@@ -321,7 +359,25 @@ th {
 }
 
 .tab-content.active {
-  display: block
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 0 20px 20px;
+}
+
+.tab-content.active > * {
+  width: 100%;
+  max-width: 800px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+#files.tab-content.active {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .permission-list {
@@ -788,7 +844,7 @@ td::-webkit-scrollbar-thumb:hover {
   display: block;
 }
 
-/* 说明、输入框、按钮间距统一用 gap，避免 p 行高让上边视觉偏大 */
+/* 说明、输入框、按钮间距统一用 gap */
 #phone-tool-clipboard .card {
   display: flex;
   flex-direction: column;
@@ -863,7 +919,7 @@ td::-webkit-scrollbar-thumb:hover {
   margin-top: 10px;
 }
 
-/* 按钮旁结果：单行 ellipsis；完整文本在 title */
+/* 按钮旁结果：单行 ellipsis；全文用 data-tip，仅在被截断时弹出 */
 .clipboard-result {
   flex: 1 1 auto;
   min-width: 0;
@@ -959,6 +1015,23 @@ td::-webkit-scrollbar-thumb:hover {
 }
 
 .dark-mode .wireless-pair-code {
+  background: #2b2b2b;
+  border-color: #555;
+  color: #eee;
+}
+
+.file-mkdir-name {
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(1.5em + .75rem + 2px);
+  padding: .375rem .75rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  border: 1px solid #ced4da;
+  border-radius: .25rem;
+}
+
+.dark-mode .file-mkdir-name {
   background: #2b2b2b;
   border-color: #555;
   color: #eee;
@@ -1065,7 +1138,6 @@ td::-webkit-scrollbar-thumb:hover {
   }
 }
 
-/* 确保按钮在任何状态（聚焦、点击、长按、按住拖拽、键盘导航等）下都不会显示外发光边框或焦点阴影 */
 button:focus,
 button:active,
 button:focus-visible,
@@ -1122,7 +1194,6 @@ button:focus-visible,
   border-color: #0069d9;
 }
 
-/* 确保输入框在聚焦时不会有不必要的黄色边框 */
 input:focus,
 input:focus-visible,
 input:focus-within,
@@ -1213,7 +1284,6 @@ textarea:focus-within {
   margin-bottom: 0;
 }
 
-/* 全局图片：不可选中、不可拖拽 */
 img {
   -webkit-user-select: none;
   -moz-user-select: none;
@@ -1342,4 +1412,512 @@ img {
 
 .dark-mode .form-check-input:checked + .form-check-label {
   color: #66b0ff;
+}
+
+.file-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.file-manager > p,
+.file-manager > .alert {
+  margin-bottom: 0;
+}
+
+#files .is-hidden {
+  display: none !important;
+}
+
+.file-shared-hint {
+  color: #666;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.dark-mode .file-shared-hint {
+  color: #bbb;
+}
+
+#file-device-tabs .sub-tab-button {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.file-device-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+#file-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.file-toolbar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fff;
+}
+
+.file-toolbar .file-tool {
+  width: 28px;
+  height: 28px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #4d5562;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.file-toolbar .file-tool svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.file-toolbar .file-tool:hover:not(:disabled) {
+  background: rgba(0, 0, 0, .06);
+}
+
+.file-toolbar .file-tool:disabled {
+  color: #c5cad3;
+  cursor: default;
+  opacity: .55;
+  pointer-events: none;
+}
+
+.dark-mode .file-toolbar .file-tool {
+  color: #d5dbe3;
+}
+
+.dark-mode .file-toolbar .file-tool:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .08);
+}
+
+.dark-mode .file-toolbar .file-tool:disabled {
+  color: #6b7280;
+}
+
+.file-toolbar .file-tool.is-on .file-hidden-slash {
+  display: none;
+}
+
+.app-tip {
+  position: fixed;
+  z-index: 3000;
+  max-width: min(420px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(33, 37, 41, .92);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.app-tip.is-select {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.app-tip[hidden] {
+  display: none;
+}
+
+.file-toolbar .file-tool.is-busy::after {
+  border-color: rgba(0, 0, 0, .15);
+  border-top-color: #333;
+}
+
+.dark-mode .file-toolbar .file-tool.is-busy::after {
+  border-color: rgba(255, 255, 255, .25);
+  border-top-color: #fff;
+}
+
+.file-list {
+  flex: 1 1 auto;
+  min-height: 200px;
+  overflow: auto;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.dark-mode #file-browser .file-toolbar {
+  background: #333;
+}
+
+.dark-mode .file-list {
+  border-color: #444;
+  background: #2b2b2b;
+}
+
+.file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 132px 68px;
+  gap: 8px;
+  align-items: center;
+  padding: 1px 8px;
+  border-bottom: 1px solid #f2f2f2;
+  font-size: 13px;
+  line-height: 24px;
+  cursor: default;
+}
+
+.file-row:last-child {
+  border-bottom: none;
+}
+
+.file-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f8f9fa;
+  color: #666;
+  font-size: .8125rem;
+}
+
+.file-row:hover {
+  background: rgba(0, 123, 255, .06);
+}
+
+.file-head:hover {
+  background: #f8f9fa;
+}
+
+.file-row.is-selected,
+.file-row.is-selected:hover {
+  background: #d2e4ff;
+}
+
+.dark-mode .file-row {
+  border-bottom-color: #444;
+}
+
+.dark-mode .file-head,
+.dark-mode .file-head:hover {
+  background: #3a3a3a;
+  color: #ccc;
+}
+
+.dark-mode .file-row:hover {
+  background: rgba(110, 168, 254, .12);
+}
+
+.dark-mode .file-row.is-selected,
+.dark-mode .file-row.is-selected:hover {
+  background: rgba(80, 130, 210, .35);
+}
+
+.file-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.file-twist,
+.file-twist-spacer {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
+.file-twist {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #8b95a5;
+  cursor: pointer;
+}
+
+.file-twist svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.file-twist.is-open svg {
+  transform: rotate(90deg);
+}
+
+.dark-mode .file-twist {
+  color: #b7c0cc;
+}
+
+.file-menu {
+  position: fixed;
+  z-index: 1800;
+  min-width: 168px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .14);
+  color: #333;
+}
+
+.file-menu[hidden] {
+  display: none;
+}
+
+.dark-mode .file-menu {
+  background: #333;
+  border-color: #555;
+  color: #eee;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+}
+
+.file-menu-branch {
+  position: relative;
+}
+
+.file-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-menu-item svg {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: #667085;
+}
+
+.dark-mode .file-menu-item svg {
+  color: #c5c5c5;
+}
+
+.file-menu-item:hover,
+.file-menu-branch.is-open > .file-menu-item {
+  background: #d6e6ff;
+}
+
+.dark-mode .file-menu-item:hover,
+.dark-mode .file-menu-branch.is-open > .file-menu-item {
+  background: rgba(80, 130, 210, .35);
+}
+
+.file-menu-item:disabled {
+  color: #aaa;
+  cursor: default;
+  background: transparent;
+}
+
+.dark-mode .file-menu-item:disabled {
+  color: #777;
+}
+
+.file-menu-caret {
+  margin-left: auto;
+}
+
+.file-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: #eee;
+}
+
+.dark-mode .file-menu-sep {
+  background: #555;
+}
+
+.file-submenu {
+  display: none;
+  position: absolute;
+  left: calc(100% - 4px);
+  top: -4px;
+  min-width: 132px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .14);
+}
+
+.file-menu-branch.is-open > .file-submenu {
+  display: block;
+}
+
+.file-submenu.is-flip {
+  left: auto;
+  right: calc(100% - 4px);
+}
+
+.dark-mode .file-submenu {
+  background: #333;
+  border-color: #555;
+}
+
+.file-perm,
+.file-date {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dark-mode .file-perm,
+.dark-mode .file-date {
+  color: #bbb;
+}
+
+.file-status {
+  padding: 4px 8px 8px;
+  color: #777;
+  font-size: 12px;
+}
+
+.file-status.is-danger {
+  color: #a94442;
+}
+
+.file-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.file-manager .file-actions > .btn {
+  min-width: 0;
+  padding: .28rem .7rem;
+  font-size: .8125rem;
+}
+
+.file-head-name {
+  padding-left: 26px;
+}
+
+.file-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.file-entry-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-kind-icon {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.file-kind-icon.is-dir {
+  color: #c9a227;
+}
+
+.file-kind-icon.is-file {
+  color: #333;
+}
+
+.file-kind-icon.is-link {
+  color: #4c8dff;
+}
+
+.file-row.is-dot .file-name-cell,
+.file-row.is-dot .file-perm,
+.file-row.is-dot .file-date,
+.file-row.is-dot .file-size {
+  opacity: .55;
+}
+
+.file-row.is-dot.is-selected .file-name-cell,
+.file-row.is-dot.is-selected .file-perm,
+.file-row.is-dot.is-selected .file-date,
+.file-row.is-dot.is-selected .file-size {
+  opacity: .75;
+}
+
+.dark-mode .file-kind-icon.is-dir {
+  color: #e0b84a;
+}
+
+.dark-mode .file-kind-icon.is-file {
+  color: #eee;
+}
+
+.dark-mode .file-kind-icon.is-link {
+  color: #7aabff;
+}
+
+.file-size {
+  text-align: right;
+  color: #777;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dark-mode .file-size {
+  color: #aaa;
+}
+
+.file-empty-note {
+  padding: 16px 12px;
+  color: #777;
+}
+
+.dark-mode .file-empty-note {
+  color: #aaa;
+}
+
+.file-list > .alert {
+  margin: 8px;
 }

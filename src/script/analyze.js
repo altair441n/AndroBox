@@ -71,7 +71,7 @@ async function getApkFileInfo(apkPath) {
   }
 }
 
-// 流式计算文件哈希，避免大 APK 整文件进内存
+// 流式计算文件哈希，大 APK 按块读取
 async function calculateFileHashes(filePath) {
   try {
     const fileSizeInBytes = (await fsp.stat(filePath)).size;
@@ -312,12 +312,12 @@ function formatAbis(abis) {
 
 // 分析 APK 并显示信息的公共函数
 function analyzeApk(apkPath, sourceButton) {
-  // 清除之前的错误信息
+  // 清空本页错误区
   const apkCard = document.querySelector('#analyze-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
   previousMessages.forEach(message => message.remove());
 
-  // 隐藏之前的结果
+  // 收起上一次分析结果
   document.getElementById('apk-info').style.display = 'none';
   
   const selectBtn = document.getElementById('select-analyze-apk');

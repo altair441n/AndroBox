@@ -232,6 +232,29 @@ function buildDeviceListFingerprint(devices, selectedId) {
     .join('|');
 }
 
+function getDeviceSnapshot() {
+  return {
+    selectedId: deviceState.selectedId,
+    devices: deviceState.devices.map(device => ({
+      id: device.id,
+      deviceName: device.deviceName || null,
+      model: device.model || null,
+      connectionKind: getConnectionKind(device.id)
+    }))
+  };
+}
+
+function notifyDevicesChanged() {
+  if (typeof window === 'undefined' || !window.services) return;
+  const hook = window.services.syncFileDevices;
+  if (typeof hook !== 'function') return;
+  try {
+    hook();
+  } catch (error) {
+    console.error('同步文件管理设备列表失败:', error);
+  }
+}
+
 function updateInstallDeviceBanner(deviceId, deviceName) {
   const hasDevice = Boolean(deviceId);
   const currentPanel = document.getElementById('install-current-device');
@@ -245,8 +268,14 @@ function updateInstallDeviceBanner(deviceId, deviceName) {
   if (idEl) {
     const nextId = deviceId || '没有可用设备';
     if (idEl.textContent !== nextId) idEl.textContent = nextId;
-    if (deviceId) idEl.title = deviceId;
-    else idEl.removeAttribute('title');
+    if (deviceId) {
+      idEl.setAttribute('data-tip', deviceId);
+      idEl.setAttribute('data-tip-select', '');
+    } else {
+      idEl.removeAttribute('data-tip');
+      idEl.removeAttribute('data-tip-select');
+    }
+    idEl.removeAttribute('title');
   }
   if (nameEl) {
     const nextName = deviceName || '没有可用设备';
@@ -298,6 +327,7 @@ async function refreshDeviceList(preferredId = null, options = {}) {
         if (previousSelectedDeviceId && window.services.updateYadbStatus) {
           window.services.updateYadbStatus();
         }
+        notifyDevicesChanged();
         return;
       }
 
@@ -344,7 +374,7 @@ async function refreshDeviceList(preferredId = null, options = {}) {
             <div class="device-info">
               <div class="device-info-item">
                 <span class="device-info-label">设备 ID · ${kind}</span>
-                <span class="device-info-value" title="${safeId}">${safeId}</span>
+                <span class="device-info-value" data-tip="${safeId}" data-tip-select>${safeId}</span>
               </div>
               <div class="device-info-item">
                 <span class="device-info-label">Android 版本</span>
@@ -414,11 +444,13 @@ async function refreshDeviceList(preferredId = null, options = {}) {
             updateInstallDeviceBanner(deviceId, deviceName);
             lastDeviceListFingerprint = '';
             if (window.services.updateYadbStatus) window.services.updateYadbStatus();
+            notifyDevicesChanged();
           }
         });
       });
 
       updateInstallDeviceBanner(selectedId, displayName);
+      notifyDevicesChanged();
     } catch (error) {
       console.error('刷新设备列表出错: ', error);
       if (!quiet) {
@@ -615,6 +647,7 @@ module.exports = {
   guessWirelessMode,
   resolveDeviceMode,
   getConnectionKind,
+  getDeviceSnapshot,
   // 无线 API 仍从 device 转发，preload 不用改调用路径
   getRememberedWirelessDevices: (...args) => wirelessApi().getRememberedWirelessDevices(...args),
   getWirelessDeviceList: (...args) => wirelessApi().getWirelessDeviceList(...args),

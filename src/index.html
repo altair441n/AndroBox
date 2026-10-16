@@ -23,6 +23,10 @@
         <img src="res/img/smartphone-line-light.svg" class="tab-icon" data-icon-name="smartphone" alt="phone-tools">
         <span>手机工具</span>
       </button>
+      <button class="tab-button" data-tab="files">
+        <img src="res/img/folder-line-light.svg" class="tab-icon" data-icon-name="folder" alt="files">
+        <span>文件管理</span>
+      </button>
       <button class="tab-button" data-tab="wireless">
         <img src="res/img/wireless-line-light.svg" class="tab-icon" data-icon-name="wireless" alt="wireless">
         <span>无线连接</span>
@@ -196,7 +200,7 @@
       <div id="phone-tool-clipboard" class="sub-tab-content active">
         <div class="card">
           <p>在电脑和手机之间互传文字，需先在设置页安装 YADB。「发送到手机」写入手机剪贴板；「输入到手机」写入手机输入框。</p>
-          <div id="clipboard-sync-hint" class="alert alert-warning">请先连接一个设备，然后在设置页安装 YADB。</div>
+          <div id="clipboard-sync-hint" class="alert alert-warning">没有找到已连接的设备。</div>
           <div id="clipboard-sync-controls" hidden>
             <div class="form-group phone-clipboard-group">
               <textarea id="phone-clipboard-text" class="phone-clipboard-text" rows="4" placeholder="最多 2000 字"></textarea>
@@ -231,6 +235,40 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- 文件管理 -->
+    <div id="files" class="tab-content">
+      <div id="file-device-tabs" class="sub-tab-buttons" role="tablist">
+        <div class="alert alert-warning">正在加载设备...</div>
+      </div>
+      <div id="file-empty" class="alert alert-warning is-hidden">没有找到已连接的设备。</div>
+      <div id="file-browser" class="card file-manager is-hidden">
+          <div class="file-toolbar">
+            <button id="file-mkdir" class="btn file-tool" type="button" data-tip="新建文件夹" aria-label="新建文件夹">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.4142 5H21C21.5523 5 22 5.44772 22 6V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V4C2 3.44772 2.44772 3 3 3H10.4142L12.4142 5ZM4 5V19H20V7H11.5858L9.58579 5H4ZM11 12V9H13V12H16V14H13V17H11V14H8V12H11Z"></path></svg>
+            </button>
+            <button id="file-pull" class="btn file-tool" type="button" data-tip="下载到电脑" aria-label="下载到电脑" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 19H21V21H3V19ZM13 13.1716L19.0711 7.1005L20.4853 8.51472L12 17L3.51472 8.51472L4.92893 7.1005L11 13.1716V2H13V13.1716Z"></path></svg>
+            </button>
+            <button id="file-push" class="btn file-tool" type="button" data-tip="上传到手机" aria-label="上传到手机" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 19H21V21H3V19ZM13 5.82843V17H11V5.82843L4.92893 11.8995L3.51472 10.4853L12 2L20.4853 10.4853L19.0711 11.8995L13 5.82843Z"></path></svg>
+            </button>
+            <button id="file-delete" class="btn file-tool" type="button" data-tip="删除" aria-label="删除" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 6H22V8H20V21C20 21.5523 19.5523 22 19 22H5C4.44772 22 4 21.5523 4 21V8H2V6H7V3C7 2.44772 7.44772 2 8 2H16C16.5523 2 17 2.44772 17 3V6ZM18 8H6V20H18V8ZM9 4V6H15V4H9Z"></path></svg>
+            </button>
+            <button id="file-refresh" class="btn file-tool" type="button" data-tip="刷新" aria-label="刷新">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.46257 4.43262C7.21556 2.91688 9.5007 2 12 2C17.5228 2 22 6.47715 22 12C22 14.1361 21.3302 16.1158 20.1892 17.7406L17 12H20C20 7.58172 16.4183 4 12 4C9.84982 4 7.89777 4.84827 6.46023 6.22842L5.46257 4.43262ZM18.5374 19.5674C16.7844 21.0831 14.4993 22 12 22C6.47715 22 2 17.5228 2 12C2 9.86386 2.66979 7.88416 3.8108 6.25944L7 12H4C4 16.4183 7.58172 20 12 20C14.1502 20 16.1022 19.1517 17.5398 17.7716L18.5374 19.5674Z"></path></svg>
+            </button>
+            <button id="file-locate" class="btn file-tool" type="button" data-tip="定位到选中项" aria-label="定位到选中项" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 1L13.001 4.06201C16.6192 4.51365 19.4869 7.38163 19.9381 11H23V13L19.938 13.001C19.4864 16.6189 16.6189 19.4864 13.001 19.938L13 23H11V19.9381C7.38163 19.4869 4.51365 16.6192 4.06201 13.001L1 13V11H4.06189C4.51312 7.38129 7.38129 4.51312 11 4.06189V1H13ZM12 6C8.68629 6 6 8.68629 6 12C6 15.3137 8.68629 18 12 18C15.3137 18 18 15.3137 18 12C18 8.68629 15.3137 6 12 6ZM12 10C13.1046 10 14 10.8954 14 12C14 13.1046 13.1046 14 12 14C10.8954 14 10 13.1046 10 12C10 10.8954 10.8954 10 12 10Z"></path></svg>
+            </button>
+            <button id="file-hidden" class="btn file-tool" type="button" data-tip="显示隐藏项" aria-label="显示隐藏项" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1.18164 12C2.12215 6.87976 6.60812 3 12.0003 3C17.3924 3 21.8784 6.87976 22.8189 12C21.8784 17.1202 17.3924 21 12.0003 21C6.60812 21 2.12215 17.1202 1.18164 12ZM12.0003 18C16.1486 18 19.6605 15.2346 20.7103 12C19.6605 8.76538 16.1486 6 12.0003 6C7.85189 6 4.34005 8.76538 3.29023 12C4.34005 15.2346 7.85189 18 12.0003 18ZM12.0003 16C9.79113 16 8.00026 14.2091 8.00026 12C8.00026 9.79086 9.79113 8 12.0003 8C14.2094 8 16.0003 9.79086 16.0003 12C16.0003 14.2091 14.2094 16 12.0003 16ZM12.0003 14C13.1048 14 14.0003 13.1046 14.0003 12C14.0003 10.8954 13.1048 10 12.0003 10C10.8957 10 10.0003 10.8954 10.0003 12C10.0003 13.1046 10.8957 14 12.0003 14Z"></path><path class="file-hidden-slash" d="M4 20L20 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
+            </button>
+          </div>
+          <div id="file-list" class="file-list"></div>
+        </div>
     </div>
 
     <!-- 无线连接 -->
@@ -288,7 +326,7 @@
           正在检查 ADB 环境...
         </div>
 
-        <div class="form-group" style="margin-top: 30px;">
+        <div class="form-group">
           <label for="screenshot-dir">截图保存目录：</label>
           <div class="path-picker">
             <input type="text" id="screenshot-dir" placeholder="默认使用当前用户的 Downloads 目录">
@@ -296,9 +334,9 @@
           </div>
         </div>
 
-        <div class="form-group" style="margin-top: 30px;">
+        <div class="form-group">
           <label>YADB：</label>
-          <div id="yadb-status" class="alert alert-warning">请先连接一个设备</div>
+          <div id="yadb-status" class="alert alert-warning">没有找到已连接的设备。</div>
           <div class="action-row">
             <button id="install-yadb" class="btn btn-primary" type="button">安装</button>
             <button id="remove-yadb" class="btn btn-danger" type="button">卸载</button>
@@ -326,11 +364,90 @@
   </div>
 </div>
 
+<div id="file-context-menu" class="file-menu" hidden>
+  <div class="file-menu-branch">
+    <button type="button" class="file-menu-item" data-action="new">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.4142 5H21C21.5523 5 22 5.44772 22 6V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V4C2 3.44772 2.44772 3 3 3H10.4142L12.4142 5ZM4 5V19H20V7H11.5858L9.58579 5H4ZM11 12V9H13V12H16V14H13V17H11V14H8V12H11Z"></path></svg>
+      <span>新建</span>
+      <svg class="file-menu-caret" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z"></path></svg>
+    </button>
+    <div class="file-submenu">
+      <button type="button" class="file-menu-item" data-action="new-file">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15 4H5V20H19V8H15V4ZM3 2.9918C3 2.44405 3.44749 2 3.9985 2H16L20.9997 7L21 20.9925C21 21.5489 20.5551 22 20.0066 22H3.9934C3.44476 22 3 21.5447 3 21.0082V2.9918Z"></path></svg>
+        <span>文件</span>
+      </button>
+      <button type="button" class="file-menu-item" data-action="new-dir">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 5V19H20V7H11.5858L9.58579 5H4ZM3 3H10.4142L12.4142 5H21C21.5523 5 22 5.44772 22 6V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V4C2 3.44772 2.44772 3 3 3Z"></path></svg>
+        <span>文件夹</span>
+      </button>
+    </div>
+  </div>
+  <button type="button" class="file-menu-item" data-action="download">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 19H21V21H3V19ZM13 13.1716L19.0711 7.1005L20.4853 8.51472L12 17L3.51472 8.51472L4.92893 7.1005L11 13.1716V2H13V13.1716Z"></path></svg>
+    <span>下载到电脑</span>
+  </button>
+  <button type="button" class="file-menu-item" data-action="upload">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 19H21V21H3V19ZM13 5.82843V17H11V5.82843L4.92893 11.8995L3.51472 10.4853L12 2L20.4853 10.4853L19.0711 11.8995L13 5.82843Z"></path></svg>
+    <span>上传</span>
+  </button>
+  <button type="button" class="file-menu-item" data-action="delete">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 6H22V8H20V21C20 21.5523 19.5523 22 19 22H5C4.44772 22 4 21.5523 4 21V8H2V6H7V3C7 2.44772 7.44772 2 8 2H16C16.5523 2 17 2.44772 17 3V6ZM18 8H6V20H18V8ZM9 4V6H15V4H9Z"></path></svg>
+    <span>删除</span>
+  </button>
+  <div class="file-menu-sep"></div>
+  <button type="button" class="file-menu-item" data-action="refresh">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.46257 4.43262C7.21556 2.91688 9.5007 2 12 2C17.5228 2 22 6.47715 22 12C22 14.1361 21.3302 16.1158 20.1892 17.7406L17 12H20C20 7.58172 16.4183 4 12 4C9.84982 4 7.89777 4.84827 6.46023 6.22842L5.46257 4.43262ZM18.5374 19.5674C16.7844 21.0831 14.4993 22 12 22C6.47715 22 2 17.5228 2 12C2 9.86386 2.66979 7.88416 3.8108 6.25944L7 12H4C4 16.4183 7.58172 20 12 20C14.1502 20 16.1022 19.1517 17.5398 17.7716L18.5374 19.5674Z"></path></svg>
+    <span>刷新</span>
+  </button>
+  <button type="button" class="file-menu-item" data-action="copy-path">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 6V3C7 2.44772 7.44772 2 8 2H20C20.5523 2 21 2.44772 21 3V17C21 17.5523 20.5523 18 20 18H17V21C17 21.5523 16.5523 22 16 22H4C3.44772 22 3 21.5523 3 21V7C3 6.44772 3.44772 6 4 6H7ZM5 8V20H15V8H5ZM9 6H17V16H19V4H9V6Z"></path></svg>
+    <span>复制路径</span>
+  </button>
+</div>
+
+<div id="file-mkdir-modal" class="app-modal" hidden>
+  <div class="app-modal-backdrop" data-mkdir-dismiss></div>
+  <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="file-mkdir-title">
+    <h3 id="file-mkdir-title">新建文件夹</h3>
+    <p id="file-mkdir-message">将创建在当前选中的目录里。</p>
+    <input id="file-mkdir-name" class="file-mkdir-name" type="text" placeholder="文件夹名称" autocomplete="off">
+    <div class="app-modal-actions">
+      <button type="button" class="btn app-modal-cancel" id="file-mkdir-cancel">取消</button>
+      <button type="button" class="btn btn-primary" id="file-mkdir-confirm" disabled>创建</button>
+    </div>
+  </div>
+</div>
+
+<div id="file-upload-modal" class="app-modal" hidden>
+  <div class="app-modal-backdrop" data-file-upload-dismiss></div>
+  <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="file-upload-title">
+    <h3 id="file-upload-title">上传</h3>
+    <p id="file-upload-message">同名项目已存在。</p>
+    <div class="app-modal-actions">
+      <button type="button" class="btn app-modal-cancel" id="file-upload-cancel">取消</button>
+      <button type="button" class="btn btn-primary" id="file-upload-copy">副本</button>
+      <button type="button" class="btn btn-danger" id="file-upload-replace">覆盖</button>
+    </div>
+  </div>
+</div>
+
+<div id="file-delete-modal" class="app-modal" hidden>
+  <div class="app-modal-backdrop" data-file-delete-dismiss></div>
+  <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="file-delete-title">
+    <h3 id="file-delete-title">删除</h3>
+    <p id="file-delete-message">删除后无法恢复。</p>
+    <div class="app-modal-actions">
+      <button type="button" class="btn app-modal-cancel" id="file-delete-cancel">取消</button>
+      <button type="button" class="btn btn-danger" id="file-delete-confirm">删除</button>
+    </div>
+  </div>
+</div>
+
 <div id="wireless-delete-modal" class="app-modal" hidden>
   <div class="app-modal-backdrop" data-delete-dismiss></div>
   <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="wireless-delete-title">
     <h3 id="wireless-delete-title">删除设备</h3>
-    <p id="wireless-delete-message">删除后会断开这一路连接，并从列表中移除。不会取消手机上的配对。</p>
+    <p id="wireless-delete-message">删除后会断开这一路连接，并从列表中移除。手机上的配对仍然有效。</p>
     <div class="app-modal-actions">
       <button type="button" class="btn app-modal-cancel" id="wireless-delete-cancel">取消</button>
       <button type="button" class="btn btn-danger" id="wireless-delete-confirm">删除</button>

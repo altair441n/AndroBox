@@ -6,7 +6,7 @@ const {
 } = require('./settings.js');
 const {execAdb, execAdbOrThrow, formatAdbError, compactAdbText} = require('./adb.js');
 
-// 延迟取 device，避免与 device.js 转发无线 API 时形成加载环
+// 延迟取 device，切断与 device.js 互相 require 的加载环
 function deviceApi() {
   return require('./device.js');
 }

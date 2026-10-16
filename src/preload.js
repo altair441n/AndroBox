@@ -5,6 +5,7 @@ const device = require('./script/device');
 const settings = require('./script/settings');
 const yadb = require('./script/yadb');
 const phoneTools = require('./script/phone-tools');
+const files = require('./script/files');
 const utils = require('./script/utils.js');
 
 // 在 uTools 环境中，直接将 API 附加到 window 对象
@@ -74,7 +75,9 @@ window.services = {
 
   // 手机工具：截图等
   screenshotAdbToConfiguredDir: phoneTools.screenshotAdbToConfiguredDir,
-  screenshotToConfiguredDir: phoneTools.screenshotToConfiguredDir
+  screenshotToConfiguredDir: phoneTools.screenshotToConfiguredDir,
+
+  mountFileManager: files.mountFileManager
 };
 
 // 预热配置与 PATH。init 里仍 await loadConfig；ADB 检查挂在 pathReady 之后

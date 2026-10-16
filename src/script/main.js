@@ -39,6 +39,7 @@ async function init() {
   watchWirelessTab();
   initPhoneClipboardField();
   initPhoneToolTabs();
+  services.mountFileManager();
 
   // 首帧后：pathReady → 设备监听、ADB 状态、设备列表、YADB
   requestAnimationFrame(() => {
@@ -101,25 +102,14 @@ function teardownUiListeners() {
 
 // 更新标签页图标
 function updateTabIcons() {
-  const isDarkMode = document.body.classList.contains('dark-mode');
-  const tabButtons = document.querySelectorAll('.tab-button');
-  tabButtons.forEach(button => {
+  const blank = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  document.querySelectorAll('.tab-button').forEach(button => {
     const icon = button.querySelector('.tab-icon');
     if (!icon) return;
-
-    const iconName = icon.dataset.iconName;
-    const isActive = button.classList.contains('active');
-
-    // 根据当前模式和激活状态选择图标
-    const iconStyle = isActive ? 'fill' : 'line';
-    const themeMode = isDarkMode ? 'dark' : 'light';
-    
-    // 特殊处理 settings-line-dark，它是 png 格式
-    if (iconName === 'settings' && iconStyle === 'line' && themeMode === 'dark') {
-      icon.src = `res/img/${iconName}-${iconStyle}-${themeMode}.png`;
-    } else {
-      icon.src = `res/img/${iconName}-${iconStyle}-${themeMode}.svg`;
-    }
+    const iconStyle = button.classList.contains('active') ? 'fill' : 'line';
+    const url = `../res/img/${icon.dataset.iconName}-${iconStyle}-light.svg`;
+    icon.style.setProperty('--tab-icon', `url("${url}")`);
+    if (icon.getAttribute('src') !== blank) icon.setAttribute('src', blank);
   });
 }
 
@@ -173,7 +163,7 @@ async function updateYadbStatus() {
 
   if (!deviceId) {
     lastYadbCheckedDeviceId = null;
-    statusElement.textContent = '请先连接一个设备。';
+    statusElement.textContent = '没有找到已连接的设备。';
     statusElement.className = 'alert alert-warning';
     installButton.textContent = '安装';
     installButton.disabled = true;
@@ -241,11 +231,13 @@ function updateClipboardSyncUI({ready, reason} = {}) {
   const result = document.getElementById('phone-clipboard-result');
   if (result) {
     result.textContent = '';
+    result.removeAttribute('data-tip');
+    result.removeAttribute('data-tip-select');
     result.removeAttribute('title');
   }
 
   if (reason === 'no-device') {
-    hint.textContent = '请先连接一个设备，然后在设置页安装 YADB。';
+    hint.textContent = '没有找到已连接的设备。';
   } else if (reason === 'outdated') {
     hint.textContent = '当前设备的 YADB 需要更新，请先到设置页更新后再使用剪贴板同步。';
   } else if (reason === 'checking') {
@@ -355,7 +347,7 @@ function deleteModalCopy(item) {
   const disconnectHint = connected ? '将先断开这一路连接，再从列表中移除。' : '将从列表中移除。';
   const extra = item.dataset.mode === 'adb-wifi'
     ? '之后需要 USB 连上再点启用。'
-    : '不会取消手机上的配对，之后扫描到仍可再连。';
+    : '手机上的配对仍然有效，之后扫描到可再连。';
   return {
     title: `删除${kind}`,
     message: `${disconnectHint}${extra}设备：${name}`
@@ -453,7 +445,7 @@ function renderWirelessDevice(device) {
           <strong>${escapeHtml(device.title)}</strong>
           <span class="wireless-device-tag">${escapeHtml(tags.join(' · '))}</span>
         </div>
-        <small title="${endpointText}">${endpointText}</small>
+        <small data-tip="${endpointText}" data-tip-select>${endpointText}</small>
       </div>
       <div class="remembered-device-actions">${actions.join('')}</div>
     </div>
@@ -618,7 +610,7 @@ function isWirelessVisible() {
 function startWirelessPolling() {
   stopWirelessPolling();
   if (!isWirelessVisible()) return;
-  // 进入 Tab 先扫一次；之后轮询只跟 ADB 会话，避免频繁 mdns
+  // 进入 Tab 先扫一次；之后轮询只跟 ADB 会话，降低 mdns 频率
   refreshWirelessPanel({discover: true});
   wirelessPollTimer = setInterval(() => {
     if (!isWirelessVisible()) {
@@ -666,9 +658,13 @@ function saveScreenshot(resultId, task) {
   return task().then(localPath => {
     const pathText = String(localPath);
     result.textContent = `已保存：${pathText}`;
-    result.title = pathText;
+    result.setAttribute('data-tip', pathText);
+    result.setAttribute('data-tip-select', '');
+    result.removeAttribute('title');
   }).catch(error => {
     result.textContent = '';
+    result.removeAttribute('data-tip');
+    result.removeAttribute('data-tip-select');
     result.removeAttribute('title');
     services.showToast(`截图失败: ${error.details || error.message}`);
   });
@@ -1015,13 +1011,17 @@ function runCopyFromPhone() {
     if (!result) return;
     if (!content) {
       result.textContent = '';
+      result.removeAttribute('data-tip');
+      result.removeAttribute('data-tip-select');
       result.removeAttribute('title');
       return;
     }
-    // 预览空白折叠为空格；完整原文在 title，.clipboard-result 做 ellipsis
+    // 预览折叠空白；正文过长时用 data-tip 展示全文，可框选复制
     const preview = content.replace(/\s+/g, ' ').trim();
     result.textContent = `已复制：${preview}`;
-    result.title = content;
+    result.setAttribute('data-tip', content);
+    result.setAttribute('data-tip-select', '');
+    result.removeAttribute('title');
   });
 }
 

@@ -376,7 +376,7 @@ function markPairBusy(sourceButton, otherButton, busy) {
 
 // 处理安装 APK 的 UI 逻辑
 function installApk(filePath, sourceButton) {
-  // 清除之前的错误信息
+  // 清空本页错误区
   const apkCard = document.querySelector('#install-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
   previousMessages.forEach(message => message.remove());
@@ -443,7 +443,7 @@ function installApk(filePath, sourceButton) {
       removeLoading(apkCard);
       markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
 
-      // 显示错误信息（不会自动移除）
+      // 显示错误信息，保留到下次操作
       const errorMsg = error.toString();
       showError(apkCard, errorMsg, 0); // 0 表示不自动移除
       console.error('安装 APK 出错:', error);
