@@ -7,7 +7,8 @@ const {showLoading, removeLoading, showToast, runBusy} = require('./utils');
 const {refreshTip, bindAppTips} = require('./tip');
 
 const DEFAULT_REMOTE_DIR = '/sdcard';
-const COPY_DEPTH_LIMIT = 32;
+// 快捷方式绕回上级时停住。不是 Android 或 Android Studio 的限制。
+const COPY_DEPTH_LIMIT = 16;
 
 // adb shell 按换行拆成多条命令，列目录脚本写成一行。
 function shellSingleQuote(value) {
@@ -199,8 +200,9 @@ function formatListError(text) {
   return formatAdbError(raw, '读取目录失败');
 }
 
+// 目录传输时 adb 每个文件打一行。不设输出上限，避免上万个小文件被截断。
 function transferOptions() {
-  return {timeout: 0, maxBuffer: 4 * 1024 * 1024};
+  return {timeout: 0, maxBuffer: Infinity};
 }
 
 // 读过的目录留在内存里，再次展开直接用。点刷新才重新向手机读取。
@@ -338,7 +340,7 @@ async function pullRemoteDirectory(deviceId, remotePath, localPath) {
   );
 }
 
-async function copyListedDirectory(deviceId, remotePath, localPath, entries, seen) {
+async function copyListedDirectory(deviceId, remotePath, localPath, entries, seen, depth) {
   await fsp.mkdir(localPath, {recursive: true});
   for (const entry of entries) {
     try {
@@ -347,7 +349,8 @@ async function copyListedDirectory(deviceId, remotePath, localPath, entries, see
         joinRemotePath(remotePath, entry.name),
         path.join(localPath, entry.name),
         entry.kind,
-        seen
+        seen,
+        depth + 1
       );
     } catch (error) {
       throw new Error(`${entry.name}: ${error.message}`);
@@ -364,7 +367,7 @@ async function copyRemoteToLocal(deviceId, remotePath, localPath, kind, seen = n
   if (kind === 'link') {
     try {
       const listed = await listRemoteFiles(deviceId, normalized, {refresh: true});
-      await copyListedDirectory(deviceId, normalized, localPath, listed.entries, seen);
+      await copyListedDirectory(deviceId, normalized, localPath, listed.entries, seen, depth);
       return;
     } catch (error) {
       kind = 'file';
@@ -377,7 +380,7 @@ async function copyRemoteToLocal(deviceId, remotePath, localPath, kind, seen = n
       return;
     } catch (error) {
       const listed = await listRemoteFiles(deviceId, normalized, {refresh: true});
-      await copyListedDirectory(deviceId, normalized, localPath, listed.entries, seen);
+      await copyListedDirectory(deviceId, normalized, localPath, listed.entries, seen, depth);
       return;
     }
   }
