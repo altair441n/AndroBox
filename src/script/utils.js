@@ -295,15 +295,16 @@ function getPlatform() {
   return 'linux';
 }
 
-// 获取临时目录
+// 插件临时目录；插件结束或 uTools 退出后由宿主清理
 function getTempDir() {
   try {
-    // 优先使用 utools 的临时目录
-    return utools.getPath('temp');
+    if (typeof utools !== 'undefined' && typeof utools.getPluginTempPath === 'function') {
+      return utools.getPluginTempPath();
+    }
   } catch (error) {
-    // 如果不可用，则回退到系统临时目录
-    return os.tmpdir();
+    // 插件临时目录不可用时回退系统临时目录
   }
+  return os.tmpdir();
 }
 
 function setBusy(button, busy) {

@@ -1,11 +1,10 @@
 const path = require('path');
 const fsp = require('fs').promises;
-const os = require('os');
 const crypto = require('crypto');
 const {getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
 const {execAdb, withDevice} = require('./adb');
 const {resolveTargetDeviceId} = require('./device');
-const {showToast} = require('./utils');
+const {getTempDir, showToast} = require('./utils');
 
 const YADB_REMOTE_PATH = '/data/local/tmp/yadb';
 // 版本比对用 GitHub Release 号；二进制 Manifest versionName 固定 1.0
@@ -108,7 +107,7 @@ async function resolveYadbPathForAdb() {
     return {filePath: YADB_LOCAL_PATH, cleanup: async () => {}};
   }
   // asar 内路径需先拷到临时文件，adb push 才能读取
-  const filePath = path.join(os.tmpdir(), `androbox-yadb-push-${process.pid}.bin`);
+  const filePath = path.join(getTempDir(), `androbox-yadb-push-${process.pid}.bin`);
   await fsp.copyFile(YADB_LOCAL_PATH, filePath);
   return {
     filePath,
@@ -172,7 +171,7 @@ async function getRemoteYadbHash(deviceId) {
   if (remoteYadbHashCache.has(deviceId)) {
     return remoteYadbHashCache.get(deviceId);
   }
-  const tmp = path.join(os.tmpdir(), `androbox-yadb-${process.pid}.bin`);
+  const tmp = path.join(getTempDir(), `androbox-yadb-${process.pid}.bin`);
   try {
     await execAdb(
       withDevice(deviceId, ['pull', YADB_REMOTE_PATH, tmp]),

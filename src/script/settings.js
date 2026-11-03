@@ -5,14 +5,38 @@ const os = require('os');
 const {execFile} = require('child_process');
 const {showLoading, removeLoading, getPlatform} = require('./utils');
 
-// 配置文件路径
-const CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
+// 8.0 之前写在用户主目录；有插件本地数据目录时迁过去
+const LEGACY_CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
 
 let configCache = null;
 let configLoadPromise = null;
 
+function pluginDataDir() {
+  try {
+    if (typeof utools !== 'undefined' && typeof utools.getPluginLocalDataPath === 'function') {
+      return utools.getPluginLocalDataPath();
+    }
+  } catch (error) {
+    // 目录接口不可用时继续使用旧路径
+  }
+  return path.dirname(LEGACY_CONFIG_FILE);
+}
+
+function configFile() {
+  return path.join(pluginDataDir(), 'config.json');
+}
+
+function isSamePath(left, right) {
+  return path.resolve(left) === path.resolve(right);
+}
+
 async function ensureConfigDir() {
-  await fsp.mkdir(path.dirname(CONFIG_FILE), {recursive: true});
+  await fsp.mkdir(path.dirname(configFile()), {recursive: true});
+}
+
+async function readConfigObject(file) {
+  const text = await fsp.readFile(file, 'utf8');
+  return JSON.parse(text);
 }
 
 // 从磁盘异步加载并写入内存缓存；getAdbPath 等读缓存
@@ -21,8 +45,13 @@ async function loadConfig() {
   if (!configLoadPromise) {
     configLoadPromise = (async () => {
       try {
-        const text = await fsp.readFile(CONFIG_FILE, 'utf8');
-        configCache = JSON.parse(text);
+        const file = configFile();
+        try {
+          configCache = await readConfigObject(file);
+        } catch (error) {
+          if (!error || error.code !== 'ENOENT') throw error;
+          configCache = await migrateLegacyConfig(file);
+        }
       } catch (error) {
         if (error && error.code !== 'ENOENT') {
           console.error('读取配置文件失败:', error);
@@ -41,11 +70,34 @@ function getCachedConfig() {
   return configCache || {};
 }
 
+async function migrateLegacyConfig(file) {
+  if (isSamePath(file, LEGACY_CONFIG_FILE)) return {};
+  let legacy;
+  try {
+    legacy = await readConfigObject(LEGACY_CONFIG_FILE);
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') {
+      console.error('读取旧配置文件失败:', error);
+    }
+    return {};
+  }
+  try {
+    await ensureConfigDir();
+    await fsp.writeFile(file, JSON.stringify(legacy, null, 2), 'utf8');
+  } catch (error) {
+    console.error('迁移配置文件失败:', error);
+    return legacy;
+  }
+  await fsp.unlink(LEGACY_CONFIG_FILE).catch(() => {});
+  await fsp.rmdir(path.dirname(LEGACY_CONFIG_FILE)).catch(() => {});
+  return legacy;
+}
+
 async function saveConfig(config) {
   configCache = config || {};
   try {
     await ensureConfigDir();
-    await fsp.writeFile(CONFIG_FILE, JSON.stringify(configCache, null, 2), 'utf8');
+    await fsp.writeFile(configFile(), JSON.stringify(configCache, null, 2), 'utf8');
   } catch (error) {
     console.error('保存配置文件失败:', error);
   }
