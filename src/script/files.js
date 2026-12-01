@@ -1,7 +1,7 @@
 const path = require('path');
 const fsp = require('fs').promises;
 const {execAdbRaw, execAdbOrThrow, withDevice, formatAdbError} = require('./adb');
-const {getDefaultScreenshotDir, getCachedConfig, loadConfig, saveConfig} = require('./settings');
+const {getCachedConfig, loadConfig, saveConfig} = require('./settings');
 const {getDeviceSnapshot} = require('./device');
 const {showLoading, removeLoading, showToast, runBusy} = require('./utils');
 const {refreshTip, bindAppTips} = require('./tip');
@@ -1070,7 +1070,6 @@ function mountFileManager() {
     requireUtoolsDialog();
     const result = utools.showOpenDialog({
       title: '选择保存到电脑的位置',
-      defaultPath: getDefaultScreenshotDir(),
       properties: ['openDirectory', 'createDirectory']
     });
     return result && result[0] ? result[0] : null;

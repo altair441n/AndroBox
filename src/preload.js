@@ -32,8 +32,6 @@ window.services = {
   // 设置相关函数
   loadConfig: settings.loadConfig,
   saveConfig: settings.saveConfig,
-  getDefaultScreenshotDir: settings.getDefaultScreenshotDir,
-  getScreenshotDir: settings.getScreenshotDir,
   checkAdbInPath: settings.checkAdbInPath,
   getAdbCommand: settings.getAdbCommand,
   setPlaceholdersByPlatform: settings.setPlaceholdersByPlatform,
@@ -73,9 +71,11 @@ window.services = {
   pushYadb: yadb.pushYadb,
   removeYadb: yadb.removeYadb,
 
-  // 手机工具：截图等
-  screenshotAdbToConfiguredDir: phoneTools.screenshotAdbToConfiguredDir,
-  screenshotToConfiguredDir: phoneTools.screenshotToConfiguredDir,
+  // 手机工具：截图先留在内存，保存时由用户选择位置
+  captureAdbScreenshot: phoneTools.captureAdbScreenshot,
+  captureYadbScreenshot: phoneTools.captureYadbScreenshot,
+  defaultScreenshotFileName: phoneTools.defaultScreenshotFileName,
+  saveScreenshotPng: phoneTools.saveScreenshotPng,
 
   mountFileManager: files.mountFileManager
 };

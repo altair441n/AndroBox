@@ -144,7 +144,6 @@ async function initPaths() {
   if (config.adbPath) {
     document.getElementById('adb-path').value = config.adbPath;
   }
-  document.getElementById('screenshot-dir').value = config.screenshotDir || services.getDefaultScreenshotDir();
 }
 
 function escapeHtml(value) {
@@ -228,13 +227,7 @@ function updateClipboardSyncUI({ready, reason} = {}) {
 
   if (ready) return;
 
-  const result = document.getElementById('phone-clipboard-result');
-  if (result) {
-    result.textContent = '';
-    result.removeAttribute('data-tip');
-    result.removeAttribute('data-tip-select');
-    result.removeAttribute('title');
-  }
+  resetPhoneClipboardPreview();
 
   if (reason === 'no-device') {
     hint.textContent = '没有找到已连接的设备。';
@@ -653,21 +646,26 @@ function watchWirelessTab() {
   if (isWirelessVisible()) startWirelessPolling();
 }
 
-function saveScreenshot(resultId, task) {
-  const result = document.getElementById(resultId);
-  return task().then(localPath => {
-    const pathText = String(localPath);
-    result.textContent = `已保存：${pathText}`;
-    result.setAttribute('data-tip', pathText);
-    result.setAttribute('data-tip-select', '');
-    result.removeAttribute('title');
-  }).catch(error => {
-    result.textContent = '';
-    result.removeAttribute('data-tip');
-    result.removeAttribute('data-tip-select');
-    result.removeAttribute('title');
-    services.showToast(`截图失败: ${error.details || error.message}`);
-  });
+function clearTip(element) {
+  if (!element) return;
+  element.textContent = '';
+  element.removeAttribute('data-tip');
+  element.removeAttribute('data-tip-select');
+  element.removeAttribute('title');
+}
+
+function resetCopyButton(button) {
+  if (!button) return;
+  button.textContent = '复制';
+  button.classList.remove('btn-success');
+  button.classList.add('btn-primary');
+}
+
+function markCopiedButton(button) {
+  if (!button) return;
+  button.textContent = '已复制';
+  button.classList.remove('btn-primary');
+  button.classList.add('btn-success');
 }
 
 // 初始化文件拖放功能
@@ -833,6 +831,10 @@ function bindEvents() {
     runCopyFromPhone();
   });
 
+  document.getElementById('copy-phone-clipboard').addEventListener('click', function () {
+    copyPhoneClipboardText();
+  });
+
   document.getElementById('scan-wireless-devices').addEventListener('click', function () {
     runBusy(this, () => refreshWirelessPanel({discover: true}));
   });
@@ -842,7 +844,15 @@ function bindEvents() {
   });
 
   document.getElementById('yadb-screenshot').addEventListener('click', function () {
-    runBusy(this, () => saveScreenshot('yadb-screenshot-result', () => services.screenshotToConfiguredDir()));
+    runYadbScreenshot();
+  });
+
+  document.getElementById('screenshot-copy').addEventListener('click', function () {
+    copyScreenshotImage();
+  });
+
+  document.getElementById('screenshot-save').addEventListener('click', function () {
+    saveScreenshotImage();
   });
 
   document.getElementById('enable-adb-wifi').addEventListener('click', function () {
@@ -856,17 +866,6 @@ function bindEvents() {
         services.showToast(`连接失败: ${error.details || error.message}`);
       }
     });
-  });
-
-  document.getElementById('select-screenshot-dir').addEventListener('click', () => {
-    const result = utools.showOpenDialog({
-      title: '选择截图保存目录',
-      defaultPath: document.getElementById('screenshot-dir').value,
-      properties: ['openDirectory', 'createDirectory']
-    });
-    if (result && result[0]) {
-      document.getElementById('screenshot-dir').value = result[0];
-    }
   });
 
   bindExecutablePicker('select-adb-path', 'adb-path', '选择 ADB 可执行文件');
@@ -899,11 +898,10 @@ function bindEvents() {
     runBusy(this, async () => {
       try {
         const adbPath = document.getElementById('adb-path').value.trim();
-        const screenshotDir = document.getElementById('screenshot-dir').value.trim();
 
         const config = await services.loadConfig();
         config.adbPath = adbPath;
-        config.screenshotDir = screenshotDir || services.getDefaultScreenshotDir();
+        delete config.screenshotDir;
 
         await services.saveConfig(config);
         services.showToast('设置已保存');
@@ -1003,29 +1001,128 @@ function runSendAndPaste(text) {
   });
 }
 
+let phoneClipboardContent = '';
+let currentScreenshotBase64 = '';
+
+function resetPhoneClipboardPreview() {
+  phoneClipboardContent = '';
+  const result = document.getElementById('phone-clipboard-result');
+  const button = document.getElementById('copy-phone-clipboard');
+  clearTip(result);
+  if (button) {
+    button.hidden = true;
+    resetCopyButton(button);
+  }
+}
+
+function showPhoneClipboardContent(content) {
+  phoneClipboardContent = content;
+  const result = document.getElementById('phone-clipboard-result');
+  const button = document.getElementById('copy-phone-clipboard');
+  if (!result || !button) return;
+  const preview = content.replace(/\s+/g, ' ').trim();
+  result.textContent = preview || '（空白）';
+  result.setAttribute('data-tip', content);
+  result.setAttribute('data-tip-select', '');
+  result.removeAttribute('title');
+  button.hidden = false;
+  resetCopyButton(button);
+}
+
+function copyPhoneClipboardText() {
+  if (!phoneClipboardContent) return;
+  if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(phoneClipboardContent) === false) {
+    services.showToast('复制失败');
+    return;
+  }
+  markCopiedButton(document.getElementById('copy-phone-clipboard'));
+}
+
 function runCopyFromPhone() {
   const button = document.getElementById('phone-clipboard');
-  const result = document.getElementById('phone-clipboard-result');
   return runBusy(button, async () => {
     const content = await services.readFromClipboard();
-    if (!result) return;
     if (!content) {
-      result.textContent = '';
-      result.removeAttribute('data-tip');
-      result.removeAttribute('data-tip-select');
-      result.removeAttribute('title');
+      resetPhoneClipboardPreview();
       return;
     }
-    // 预览折叠空白；正文过长时用 data-tip 展示全文，可框选复制
-    const preview = content.replace(/\s+/g, ' ').trim();
-    result.textContent = `已复制：${preview}`;
-    result.setAttribute('data-tip', content);
-    result.setAttribute('data-tip-select', '');
-    result.removeAttribute('title');
+    showPhoneClipboardContent(content);
+  });
+}
+
+function showScreenshotPreview(base64) {
+  currentScreenshotBase64 = base64;
+  const box = document.getElementById('screenshot-preview');
+  const img = document.getElementById('screenshot-preview-image');
+  if (!box || !img) return;
+  img.onload = () => box.scrollIntoView({block: 'nearest'});
+  img.src = `data:image/png;base64,${base64}`;
+  box.hidden = false;
+  clearTip(document.getElementById('screenshot-save-result'));
+  resetCopyButton(document.getElementById('screenshot-copy'));
+}
+
+function captureScreenshot(button, task) {
+  return runBusy(button, async () => {
+    try {
+      showScreenshotPreview(await task());
+    } catch (error) {
+      services.showToast(`截图失败: ${error.details || error.message}`);
+    }
+  });
+}
+
+function copyScreenshotImage() {
+  if (!currentScreenshotBase64) return;
+  const dataUrl = `data:image/png;base64,${currentScreenshotBase64}`;
+  if (typeof utools === 'undefined' || typeof utools.copyImage !== 'function' || utools.copyImage(dataUrl) === false) {
+    services.showToast('复制图片失败');
+    return;
+  }
+  markCopiedButton(document.getElementById('screenshot-copy'));
+}
+
+function saveScreenshotImage() {
+  const button = document.getElementById('screenshot-save');
+  if (!currentScreenshotBase64) return;
+  if (typeof utools === 'undefined' || typeof utools.showSaveDialog !== 'function') {
+    services.showToast('当前环境无法选择保存位置');
+    return;
+  }
+  const savePath = utools.showSaveDialog({
+    title: '保存截图',
+    defaultPath: services.defaultScreenshotFileName(),
+    buttonLabel: '保存',
+    filters: [{name: 'PNG 图片', extensions: ['png']}]
+  });
+  if (!savePath) return;
+  return runBusy(button, async () => {
+    try {
+      const localPath = String(await services.saveScreenshotPng(currentScreenshotBase64, savePath));
+      const result = document.getElementById('screenshot-save-result');
+      if (result) {
+        result.textContent = `已保存：${localPath}`;
+        result.setAttribute('data-tip', localPath);
+        result.setAttribute('data-tip-select', '');
+        result.removeAttribute('title');
+      }
+      services.showToast('截图已保存');
+    } catch (error) {
+      services.showToast(`保存失败: ${error.details || error.message}`);
+    }
   });
 }
 
 function runAdbScreenshot() {
-  const button = document.getElementById('adb-screenshot');
-  return runBusy(button, () => saveScreenshot('adb-screenshot-result', () => services.screenshotAdbToConfiguredDir()));
+  return captureScreenshot(
+    document.getElementById('adb-screenshot'),
+    () => services.captureAdbScreenshot()
+  );
+}
+
+function runYadbScreenshot() {
+  return captureScreenshot(
+    document.getElementById('yadb-screenshot'),
+    () => services.captureYadbScreenshot()
+  );
 }

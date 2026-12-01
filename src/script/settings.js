@@ -109,17 +109,6 @@ function getAdbPath() {
   return getCachedConfig().adbPath || 'adb';
 }
 
-function getDefaultScreenshotDir() {
-  if (typeof utools !== 'undefined' && typeof utools.getPath === 'function') {
-    return utools.getPath('downloads');
-  }
-  return path.join(os.homedir(), 'Downloads');
-}
-
-function getScreenshotDir() {
-  return getCachedConfig().screenshotDir || getDefaultScreenshotDir();
-}
-
 function quoteCmdPath(cmdPath) {
   if (!cmdPath) {
     return '""';
@@ -213,8 +202,6 @@ module.exports = {
   getAdbExecOptions,
   ADB_DEFAULT_TIMEOUT_MS,
   ADB_MDNS_TIMEOUT_MS,
-  getDefaultScreenshotDir,
-  getScreenshotDir,
   checkAdbInPath,
   setPlaceholdersByPlatform,
   checkAdbStatus

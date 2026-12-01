@@ -227,11 +227,9 @@ async function readFromClipboard() {
       showToast('手机剪贴板为空或无法读取');
       return null;
     }
-    utools.copyText(content);
-    showToast('已复制手机剪贴板');
     return content;
   } catch (error) {
-    showToast(`复制失败: ${error.details || error.message}`);
+    showToast(`读取失败: ${error.details || error.message}`);
     console.error('readFromClipboard error:', error);
     return null;
   }

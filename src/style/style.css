@@ -886,8 +886,61 @@ td::-webkit-scrollbar-thumb:hover {
   flex-wrap: nowrap;
 }
 
+#phone-tool-screenshot .card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+#phone-tool-screenshot .card > p,
+#phone-tool-screenshot .card > .alert,
+.yadb-screenshot-option > p {
+  margin-bottom: 0;
+}
+
 .yadb-screenshot-option {
-  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 0;
+}
+
+.yadb-screenshot-option[hidden] {
+  display: none !important;
+}
+
+.screenshot-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+}
+
+.screenshot-preview[hidden] {
+  display: none !important;
+}
+
+.screenshot-preview img {
+  display: block;
+  align-self: flex-start;
+  max-width: 100%;
+  max-height: 480px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background-color: #f3f3f3;
+}
+
+.dark-mode .screenshot-preview img {
+  border-color: #555;
+  background-color: #222;
+}
+
+.screenshot-preview-actions {
+  margin-top: 0;
 }
 
 /* 端口是四位数字，跟着容器拉满整行会显得很空 */
