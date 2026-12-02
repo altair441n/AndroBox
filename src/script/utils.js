@@ -161,20 +161,6 @@ function formatHash(hash) {
   return cleanHash.match(/.{1,2}/g).join(':').toUpperCase();
 }
 
-// 切换签名格式
-function toggleSignatureFormat(elementId) {
-  const element = document.getElementById(elementId);
-  const text = element.textContent;
-  if (!isHexDigest(text)) return;
-  if (text.includes(':')) {
-    // 移除冒号
-    element.textContent = text.replace(/:/g, '').toLowerCase();
-  } else {
-    // 添加冒号
-    element.textContent = text.match(/.{1,2}/g).join(':').toUpperCase();
-  }
-}
-
 // 切换到指定标签页
 function switchToTab(tabId) {
   document.querySelectorAll('.tab-buttons > .tab-button').forEach(btn => btn.classList.remove('active'));
@@ -182,20 +168,6 @@ function switchToTab(tabId) {
 
   document.querySelector(`.tab-buttons > .tab-button[data-tab="${tabId}"]`).classList.add('active');
   document.getElementById(tabId).classList.add('active');
-}
-
-// 复制签名
-function copySignature(elementId) {
-  const element = document.getElementById(elementId);
-  const text = element.textContent;
-
-  if (!isHexDigest(text)) {
-    showToast('当前没有可复制的签名指纹');
-    return;
-  }
-
-  utools.copyText(text);
-  showToast('已复制到剪贴板');
 }
 
 let envPathPromise = null;
@@ -347,9 +319,7 @@ module.exports = {
   collectApkFiles,
   formatHash,
   isHexDigest,
-  toggleSignatureFormat,
   switchToTab,
-  copySignature,
   loadEnvPath,
   getPlatform,
   getTempDir,

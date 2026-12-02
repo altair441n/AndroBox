@@ -15,15 +15,9 @@ window.services = {
   teardownDarkMode: utils.teardownDarkMode,
   applyDarkMode: utils.applyDarkMode,
   initTabs: utils.initTabs,
-  showLoading: utils.showLoading,
-  removeLoading: utils.removeLoading,
-  showError: utils.showError,
   showToast: utils.showToast,
   escapeHtml: utils.escapeHtml,
-  formatHash: utils.formatHash,
-  toggleSignatureFormat: utils.toggleSignatureFormat,
   switchToTab: utils.switchToTab,
-  copySignature: utils.copySignature,
   loadEnvPath: utils.loadEnvPath,
   getPlatform: utils.getPlatform,
   pathExists: utils.pathExists,
@@ -33,23 +27,17 @@ window.services = {
   // 设置相关函数
   loadConfig: settings.loadConfig,
   saveConfig: settings.saveConfig,
-  checkAdbInPath: settings.checkAdbInPath,
-  getAdbCommand: settings.getAdbCommand,
   setPlaceholdersByPlatform: settings.setPlaceholdersByPlatform,
   checkAdbStatus: settings.checkAdbStatus,
 
   // 设备信息相关函数
-  getConnectedDevices: device.getConnectedDevices,
   refreshDeviceList: device.refreshDeviceList,
   beginDeviceStartup: device.beginDeviceStartup,
   finishDeviceStartup: device.finishDeviceStartup,
   getSelectedDeviceId: device.getSelectedDeviceId,
-  ensureSelectedDeviceId: device.ensureSelectedDeviceId,
-  resolveTargetDeviceId: device.resolveTargetDeviceId,
   getSelectedDeviceSdk: device.getSelectedDeviceSdk,
   startDeviceMonitor: device.startDeviceMonitor,
   stopDeviceMonitor: device.stopDeviceMonitor,
-  getRememberedWirelessDevices: device.getRememberedWirelessDevices,
   getWirelessDeviceList: device.getWirelessDeviceList,
   forgetWirelessDevice: device.forgetWirelessDevice,
   connectWirelessDevice: device.connectWirelessDevice,
@@ -59,7 +47,6 @@ window.services = {
 
   // APK 分析相关函数
   analyzeApk: analyze.analyzeApk,
-  getApkInfo: analyze.getApkInfo,
 
   // APK 安装相关函数
   installApk: install.installApk,

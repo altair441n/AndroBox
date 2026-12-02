@@ -551,10 +551,6 @@ async function resolveTargetDeviceId(explicitId = null) {
   throw new Error('请先连接一个设备');
 }
 
-function ensureSelectedDeviceId(explicitId = null) {
-  return resolveTargetDeviceId(explicitId);
-}
-
 function getSelectedDeviceSdk() {
   const selectedDevice = deviceState.devices.find(device => device.id === deviceState.selectedId);
   if (!selectedDevice) return null;
@@ -651,7 +647,6 @@ module.exports = {
   beginDeviceStartup,
   finishDeviceStartup,
   getSelectedDeviceId,
-  ensureSelectedDeviceId,
   resolveTargetDeviceId,
   getSelectedDeviceSdk,
   startDeviceMonitor,
