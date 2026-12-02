@@ -15,6 +15,7 @@ const PHONE_TEXT_MAX_LENGTH = 2000;
 
 let bundledYadbCache = null;
 const remoteYadbHashCache = new Map();
+const shellUidCache = new Map();
 
 function yadbExecOptions(extra = {}) {
   return Object.assign({}, getAdbExecOptions({
@@ -34,16 +35,40 @@ function assertPhoneTextLength(text) {
   return value;
 }
 
-function runYadbCommand(deviceId, args) {
-  const commandArgs = Array.isArray(args) ? args : [args];
-  return execAdb(withDevice(deviceId, [
-    'shell',
+async function shellUserId(deviceId) {
+  if (shellUidCache.has(deviceId)) return shellUidCache.get(deviceId);
+  let uid = '';
+  try {
+    uid = String(await execAdb(
+      withDevice(deviceId, ['shell', 'id', '-u']),
+      yadbExecOptions({timeout: 5000})
+    )).trim();
+  } catch (error) {
+    uid = '';
+  }
+  shellUidCache.set(deviceId, uid);
+  return uid;
+}
+
+// adbd 以 root 运行时，剪贴板服务不承认 uid 0 属于 com.android.shell，读写会被丢掉。
+// 先降到 shell 用户再执行。普通调试已经是 uid 2000，不需要这一步。
+function buildYadbShellLine(args, dropToShellUser) {
+  const inner = [
     'app_process',
     `-Djava.class.path=${YADB_REMOTE_PATH}`,
     '/data/local/tmp',
     'com.ysbing.yadb.Main',
-    ...commandArgs
-  ]), yadbExecOptions({timeout: 60000}));
+    ...(Array.isArray(args) ? args : [args]).map(arg => String(arg))
+  ].join(' ');
+  if (!dropToShellUser) return inner;
+  return `su 2000 sh -c ${shellSingleQuote(inner)}`;
+}
+
+function runYadbCommand(deviceId, args) {
+  return shellUserId(deviceId).then(uid => execAdb(
+    withDevice(deviceId, ['shell', buildYadbShellLine(args, uid === '0')]),
+    yadbExecOptions({timeout: 60000})
+  ));
 }
 
 // adb shell 把后续参数交给设备 sh；多参数拼接时换行会拆成多条命令。
@@ -53,15 +78,10 @@ function shellSingleQuote(value) {
 }
 
 function runYadbTextCommand(deviceId, flag, text) {
-  const script = [
-    'app_process',
-    `-Djava.class.path=${YADB_REMOTE_PATH}`,
-    '/data/local/tmp',
-    'com.ysbing.yadb.Main',
-    flag,
-    shellSingleQuote(text)
-  ].join(' ');
-  return execAdb(withDevice(deviceId, ['shell', script]), yadbExecOptions({timeout: 60000}));
+  return shellUserId(deviceId).then(uid => execAdb(
+    withDevice(deviceId, ['shell', buildYadbShellLine([flag, shellSingleQuote(text)], uid === '0')]),
+    yadbExecOptions({timeout: 60000})
+  ));
 }
 
 async function checkYadb(deviceId = null) {
@@ -243,6 +263,7 @@ module.exports = {
   removeYadb,
   getBundledYadb,
   ensureYadb,
+  buildYadbShellLine,
   runYadbCommand,
   writeToClipboard,
   sendAndPaste,
