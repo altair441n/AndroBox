@@ -26,6 +26,7 @@ window.services = {
   copySignature: utils.copySignature,
   loadEnvPath: utils.loadEnvPath,
   getPlatform: utils.getPlatform,
+  pathExists: utils.pathExists,
   setBusy: utils.setBusy,
   runBusy: utils.runBusy,
 
@@ -82,6 +83,7 @@ window.services = {
   startScreenRecord: phoneTools.startScreenRecord,
   screenRecordStatus: phoneTools.screenRecordStatus,
   finishScreenRecord: phoneTools.finishScreenRecord,
+  readScreenRecord: phoneTools.readScreenRecord,
   saveScreenRecord: phoneTools.saveScreenRecord,
 
   mountFileManager: files.mountFileManager,

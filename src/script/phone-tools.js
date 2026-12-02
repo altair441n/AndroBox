@@ -275,6 +275,12 @@ function finishScreenRecord(stopRequested = false) {
   return activeRecording.finishPromise;
 }
 
+async function readScreenRecord(localPath) {
+  const target = String(localPath || '');
+  if (!target || target !== lastRecordingPath) throw new Error('没有可播放的录屏');
+  return fsp.readFile(target);
+}
+
 async function saveScreenRecord(sourcePath, destPath) {
   const source = String(sourcePath || '').trim();
   let target = String(destPath || '').trim();
@@ -299,5 +305,6 @@ module.exports = {
   startScreenRecord,
   screenRecordStatus,
   finishScreenRecord,
+  readScreenRecord,
   saveScreenRecord
 };

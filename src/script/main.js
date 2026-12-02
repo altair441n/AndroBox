@@ -670,7 +670,6 @@ function watchWirelessTab() {
       pluginVisible = false;
       stopWirelessPolling();
       teardownUiListeners();
-      stopRecordingForHide();
       if (services && typeof services.stopDeviceMonitor === 'function') {
         services.stopDeviceMonitor();
       }
@@ -688,32 +687,41 @@ function clearTip(element) {
   element.removeAttribute('title');
 }
 
-function resetSaveOffer(saveButton, pathButton) {
-  if (saveButton) saveButton.hidden = false;
-  if (!pathButton) return;
-  pathButton.hidden = true;
-  clearTip(pathButton);
+const SHOW_IN_FOLDER_LABEL = '打开位置';
+
+function resetSaveOffer(saveButton) {
+  if (!saveButton) return;
+  saveButton.hidden = false;
+  saveButton.textContent = '保存';
+  saveButton.removeAttribute('data-path');
 }
 
-function showSavedPath(saveButton, pathButton, localPath) {
-  if (saveButton) saveButton.hidden = true;
-  if (!pathButton) return;
-  pathButton.hidden = false;
-  pathButton.textContent = localPath;
-  pathButton.setAttribute('data-path', localPath);
-  pathButton.setAttribute('data-tip', localPath);
-  pathButton.setAttribute('data-tip-select', '');
-  pathButton.removeAttribute('title');
+function showSavedPath(saveButton, localPath) {
+  if (!saveButton) return;
+  saveButton.hidden = false;
+  saveButton.textContent = SHOW_IN_FOLDER_LABEL;
+  saveButton.setAttribute('data-path', localPath);
 }
 
-function copySavedPath(pathButton) {
+async function openSavedPath(pathButton) {
   const filePath = pathButton && pathButton.getAttribute('data-path');
   if (!filePath) return;
-  if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(filePath) === false) {
-    services.showToast('复制失败');
+  let exists = true;
+  try {
+    if (typeof services.pathExists === 'function') exists = await services.pathExists(filePath);
+  } catch (error) {
+    exists = false;
+  }
+  if (!exists) {
+    resetSaveOffer(pathButton);
+    services.showToast('文件不存在');
     return;
   }
-  services.showToast('已复制');
+  if (typeof utools === 'undefined' || typeof utools.shellShowItemInFolder !== 'function') {
+    services.showToast('当前环境无法打开文件位置');
+    return;
+  }
+  utools.shellShowItemInFolder(filePath);
 }
 
 function resetCopyButton(button) {
@@ -857,6 +865,8 @@ function enterQuietly(action, doneMessage) {
     .then(ok => {
       if (!ok) {
         showPluginWindow();
+        pluginVisible = true;
+        resumeRecordingAfterEnter();
         return;
       }
       if (typeof utools !== 'undefined' && typeof utools.showNotification === 'function') {
@@ -867,6 +877,8 @@ function enterQuietly(action, doneMessage) {
     .catch(error => {
       services.showToast(error.details || error.message || '操作失败');
       showPluginWindow();
+      pluginVisible = true;
+      resumeRecordingAfterEnter();
     });
 }
 
@@ -960,11 +972,8 @@ function bindEvents() {
   });
 
   document.getElementById('screenshot-save').addEventListener('click', function () {
-    saveScreenshotImage();
-  });
-
-  document.getElementById('screenshot-save-result').addEventListener('click', function () {
-    copySavedPath(this);
+    if (this.getAttribute('data-path')) openSavedPath(this);
+    else saveScreenshotImage();
   });
 
   document.getElementById('screen-record').addEventListener('click', function () {
@@ -972,11 +981,8 @@ function bindEvents() {
   });
 
   document.getElementById('screen-record-save').addEventListener('click', function () {
-    saveScreenRecordFile();
-  });
-
-  document.getElementById('screen-record-result').addEventListener('click', function () {
-    copySavedPath(this);
+    if (this.getAttribute('data-path')) openSavedPath(this);
+    else saveScreenRecordFile();
   });
 
   document.getElementById('enable-adb-wifi').addEventListener('click', function () {
@@ -1034,7 +1040,7 @@ function bindEvents() {
       || code === 'phone_clipboard'
       || (code === 'upload_to_phone' && type === 'files');
     if (quietEnter) hidePluginWindow();
-    pluginVisible = true;
+    pluginVisible = !quietEnter;
     if (typeof services.startDeviceMonitor === 'function') {
       services.startDeviceMonitor();
     }
@@ -1069,6 +1075,7 @@ function bindEvents() {
     } else if (code === 'phone_record') {
       enterPhoneTools(null, 'record');
     }
+    if (!quietEnter) resumeRecordingAfterEnter();
   });
 }
 
@@ -1174,16 +1181,32 @@ function runCopyFromPhone() {
   });
 }
 
+function applyScreenshotLayout(img) {
+  const layout = document.getElementById('screenshot-layout');
+  if (!layout || !img.naturalWidth) return;
+  layout.classList.toggle('is-portrait', img.naturalHeight > img.naturalWidth);
+}
+
 function showScreenshotPreview(base64) {
   currentScreenshotBase64 = base64;
   const box = document.getElementById('screenshot-preview');
   const img = document.getElementById('screenshot-preview-image');
   if (!box || !img) return;
-  img.onload = () => box.scrollIntoView({block: 'nearest'});
+  let revealed = false;
+  const reveal = () => {
+    if (revealed || !img.naturalWidth) return;
+    revealed = true;
+    applyScreenshotLayout(img);
+    box.hidden = false;
+    const copyButton = document.getElementById('screenshot-copy');
+    if (copyButton) copyButton.hidden = false;
+    resetSaveOffer(document.getElementById('screenshot-save'));
+    resetCopyButton(copyButton);
+    box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  };
+  img.onload = reveal;
   img.src = `data:image/png;base64,${base64}`;
-  box.hidden = false;
-  resetSaveOffer(document.getElementById('screenshot-save'), document.getElementById('screenshot-save-result'));
-  resetCopyButton(document.getElementById('screenshot-copy'));
+  if (img.complete) reveal();
 }
 
 function captureScreenshot(button, task) {
@@ -1223,11 +1246,7 @@ function saveScreenshotImage() {
   return runBusy(button, async () => {
     try {
       const localPath = String(await services.saveScreenshotPng(currentScreenshotBase64, savePath));
-      showSavedPath(
-        document.getElementById('screenshot-save'),
-        document.getElementById('screenshot-save-result'),
-        localPath
-      );
+      showSavedPath(document.getElementById('screenshot-save'), localPath);
       services.showToast('截图已保存');
     } catch (error) {
       services.showToast(`保存失败: ${error.details || error.message}`);
@@ -1252,7 +1271,21 @@ function runYadbScreenshot() {
 let recordPoll = null;
 let recordReadyPath = '';
 let recordCompleting = null;
-let suppressRecordDialog = false;
+let recordPreviewUrl = '';
+let recordOffered = false;
+let pendingRecordResult = null;
+
+function setRecordTime(text) {
+  const time = document.getElementById('screen-record-time');
+  if (!time) return;
+  if (!text) {
+    time.textContent = '';
+    time.hidden = true;
+    return;
+  }
+  time.hidden = false;
+  time.textContent = text;
+}
 
 function formatRecordTime(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -1261,12 +1294,21 @@ function formatRecordTime(ms) {
   return `${minutes}:${seconds}`;
 }
 
+const RECORD_STOP_MIN_MS = 2000;
+
 function setRecordButton(recording) {
   const button = document.getElementById('screen-record');
   if (!button) return;
   button.textContent = recording ? '停止录屏' : '开始录屏';
   button.classList.toggle('btn-danger', recording);
   button.classList.toggle('btn-primary', !recording);
+  if (!recording) button.disabled = false;
+}
+
+function updateRecordStopLock(elapsedMs) {
+  const button = document.getElementById('screen-record');
+  if (!button || !button.classList.contains('btn-danger')) return;
+  button.disabled = elapsedMs < RECORD_STOP_MIN_MS;
 }
 
 function stopRecordPoll() {
@@ -1279,9 +1321,9 @@ function startRecordPoll() {
   stopRecordPoll();
   recordPoll = setInterval(() => {
     const status = services.screenRecordStatus();
-    const time = document.getElementById('screen-record-time');
     if (status.recording) {
-      if (time) time.textContent = formatRecordTime(status.elapsedMs);
+      setRecordTime(formatRecordTime(status.elapsedMs));
+      updateRecordStopLock(status.elapsedMs);
       return;
     }
     stopRecordPoll();
@@ -1290,16 +1332,51 @@ function startRecordPoll() {
   }, 500);
 }
 
+function clearRecordPreview() {
+  const video = document.getElementById('screen-record-video');
+  const box = document.getElementById('screen-record-preview');
+  const layout = document.getElementById('record-layout');
+  if (video) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+  if (box) box.hidden = true;
+  if (layout) layout.classList.remove('is-portrait');
+  if (recordPreviewUrl) {
+    URL.revokeObjectURL(recordPreviewUrl);
+    recordPreviewUrl = '';
+  }
+}
+
+function showRecordPreview(localPath) {
+  const box = document.getElementById('screen-record-preview');
+  const video = document.getElementById('screen-record-video');
+  const layout = document.getElementById('record-layout');
+  if (!box || !video) return Promise.resolve();
+  clearRecordPreview();
+  return services.readScreenRecord(localPath).then(bytes => {
+    if (recordReadyPath !== localPath) return;
+    const blob = new Blob([bytes], {type: 'video/mp4'});
+    recordPreviewUrl = URL.createObjectURL(blob);
+    video.onloadedmetadata = () => {
+      if (layout) layout.classList.toggle('is-portrait', video.videoHeight > video.videoWidth);
+      box.hidden = false;
+      box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    };
+    video.src = recordPreviewUrl;
+  }).catch(error => {
+    services.showToast(error.details || error.message || '无法预览录屏');
+  });
+}
+
 function showRecordingReady(result) {
   recordReadyPath = result.localPath;
   setRecordButton(false);
-  const time = document.getElementById('screen-record-time');
-  const label = result.hitLimit ? `已达 3 分钟上限 ${formatRecordTime(result.elapsedMs)}` : `录制完成 ${formatRecordTime(result.elapsedMs)}`;
-  if (time) time.textContent = label;
-  const done = document.getElementById('screen-record-done');
-  if (done) done.hidden = false;
-  resetSaveOffer(document.getElementById('screen-record-save'), document.getElementById('screen-record-result'));
-  if (result.hitLimit) services.showToast('已达到 3 分钟上限');
+  setRecordTime('');
+  resetSaveOffer(document.getElementById('screen-record-save'));
+  showRecordPreview(result.localPath);
+  if (result.hitLimit && pluginVisible) services.showToast('已达到 3 分钟上限');
 }
 
 function completeRecording(stopRequested) {
@@ -1309,6 +1386,7 @@ function completeRecording(stopRequested) {
       return result;
     }).catch(error => {
       setRecordButton(false);
+      setRecordTime('');
       services.showToast(`录屏失败: ${error.details || error.message}`);
       return null;
     }).finally(() => {
@@ -1318,12 +1396,39 @@ function completeRecording(stopRequested) {
   return recordCompleting;
 }
 
-let recordOffered = false;
-
 function offerScreenRecordSave(result) {
-  if (recordOffered || suppressRecordDialog || !result || !result.localPath) return;
+  if (recordOffered || !result || !result.localPath) return;
+  if (!pluginVisible) {
+    pendingRecordResult = result;
+    return;
+  }
+  const deferred = pendingRecordResult != null;
+  pendingRecordResult = null;
   recordOffered = true;
+  if (deferred && result.hitLimit) services.showToast('已达到 3 分钟上限');
   saveScreenRecordFile();
+}
+
+function resumeRecordingAfterEnter() {
+  if (!services || typeof services.screenRecordStatus !== 'function') {
+    offerScreenRecordSave(pendingRecordResult);
+    return;
+  }
+  const status = services.screenRecordStatus();
+  if (status.recording) {
+    if (!recordPoll) startRecordPoll();
+    setRecordButton(true);
+    setRecordTime(formatRecordTime(status.elapsedMs));
+    updateRecordStopLock(status.elapsedMs);
+    return;
+  }
+  if (status.elapsedMs > 0) {
+    stopRecordPoll();
+    const button = document.getElementById('screen-record');
+    runBusy(button, () => completeRecording(false)).then(result => offerScreenRecordSave(result));
+    return;
+  }
+  offerScreenRecordSave(pendingRecordResult);
 }
 
 function saveScreenRecordFile() {
@@ -1343,11 +1448,7 @@ function saveScreenRecordFile() {
   return runBusy(button, async () => {
     try {
       const localPath = String(await services.saveScreenRecord(recordReadyPath, savePath));
-      showSavedPath(
-        document.getElementById('screen-record-save'),
-        document.getElementById('screen-record-result'),
-        localPath
-      );
+      showSavedPath(document.getElementById('screen-record-save'), localPath);
       services.showToast('录屏已保存');
     } catch (error) {
       services.showToast(`保存失败: ${error.details || error.message}`);
@@ -1361,30 +1462,26 @@ function toggleScreenRecord() {
     stopRecordPoll();
     return runBusy(button, () => completeRecording(true)).then(result => offerScreenRecordSave(result));
   }
-  suppressRecordDialog = false;
+  pendingRecordResult = null;
   recordOffered = false;
   return runBusy(button, async () => {
     try {
       await services.startScreenRecord();
       recordReadyPath = '';
-      const done = document.getElementById('screen-record-done');
-      if (done) done.hidden = true;
-      resetSaveOffer(document.getElementById('screen-record-save'), document.getElementById('screen-record-result'));
-      const time = document.getElementById('screen-record-time');
-      if (time) time.textContent = '00:00';
+      clearRecordPreview();
+      const saveButton = document.getElementById('screen-record-save');
+      resetSaveOffer(saveButton);
+      if (saveButton) saveButton.hidden = true;
+      setRecordTime('00:00');
       setRecordButton(true);
       startRecordPoll();
+      return true;
     } catch (error) {
       setRecordButton(false);
       services.showToast(`录屏失败: ${error.details || error.message}`);
+      return false;
     }
+  }).then(started => {
+    if (started) updateRecordStopLock(services.screenRecordStatus().elapsedMs);
   });
-}
-
-function stopRecordingForHide() {
-  suppressRecordDialog = true;
-  stopRecordPoll();
-  if (!services || typeof services.screenRecordStatus !== 'function') return;
-  if (!services.screenRecordStatus().recording) return;
-  completeRecording(true).catch(() => {});
 }

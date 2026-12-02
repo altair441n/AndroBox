@@ -900,81 +900,120 @@ td::-webkit-scrollbar-thumb:hover {
   display: none !important;
 }
 
-.screenshot-preview {
+.screenshot-layout {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
+  width: 100%;
   min-width: 0;
+}
+
+.screenshot-layout.is-portrait {
+  position: relative;
+}
+
+.screenshot-layout.is-portrait .screenshot-actions {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.screenshot-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.screenshot-layout.is-portrait .screenshot-preview {
+  width: 100%;
+  box-sizing: border-box;
+  padding-inline: 118px;
+}
+
+.screenshot-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid #e6e6e6;
+  border-radius: 8px;
+  background-color: #f4f5f6;
 }
 
 .screenshot-preview[hidden] {
   display: none !important;
 }
 
-.screenshot-preview img {
+.screenshot-preview img,
+.screenshot-preview video {
   display: block;
-  align-self: flex-start;
-  max-width: 100%;
-  max-height: 480px;
+  max-width: min(100%, 320px);
+  max-height: 420px;
   width: auto;
   height: auto;
   object-fit: contain;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  background-color: #f3f3f3;
+  border-radius: 6px;
+  background-color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
-.dark-mode .screenshot-preview img {
-  border-color: #555;
-  background-color: #222;
+.dark-mode .screenshot-stage {
+  border-color: #444;
+  background-color: #2a2a2a;
 }
 
-.screenshot-preview-actions {
-  margin-top: 0;
-}
-
-.saved-path {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  font-size: .875rem;
-  line-height: 1.4;
-  color: #666;
+.screenshot-preview video {
+  max-width: min(100%, 480px);
+  background-color: #111;
   cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.saved-path:hover {
-  text-decoration: underline;
+#screen-record-video::-webkit-media-controls-overflow-button {
+  display: none !important;
 }
 
-.dark-mode .saved-path {
+.dark-mode .screenshot-preview img,
+.dark-mode .screenshot-preview video {
+  background-color: #1c1c1c;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+#screenshot-copy[hidden],
+#screenshot-save[hidden],
+#screen-record-save[hidden] {
+  display: none !important;
+}
+
+.record-bar {
+  align-items: center;
+  gap: 14px;
+}
+
+.record-time {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.125rem;
+  line-height: 1.2;
+  color: #666;
+}
+
+.record-time[hidden] {
+  display: none !important;
+}
+
+.dark-mode .record-time {
   color: #aaa;
 }
 
-#screenshot-save[hidden],
-#screen-record-save[hidden],
-.saved-path[hidden] {
-  display: none !important;
-}
-
-#screen-record-done {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-#screen-record-done[hidden] {
-  display: none !important;
-}
 
 /* 端口是四位数字，跟着容器拉满整行会显得很空 */
 .inline-field input[type="number"] {

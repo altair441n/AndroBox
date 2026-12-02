@@ -196,7 +196,7 @@
 
       <div id="phone-tool-clipboard" class="sub-tab-content active">
         <div class="card">
-          <p>在电脑和手机之间互传文字，需先在设置页安装 YADB。「发送到手机」写入手机剪贴板；「输入到手机」写入手机输入框。</p>
+          <p>需先在设置安装 YADB。发送写入剪贴板，输入写入输入框。</p>
           <div id="clipboard-sync-hint" class="alert alert-warning">没有找到已连接的设备。</div>
           <div id="clipboard-sync-controls" hidden>
             <div class="form-group phone-clipboard-group">
@@ -218,9 +218,18 @@
 
       <div id="phone-tool-screenshot" class="sub-tab-content">
         <div class="card">
-          <p>截取当前画面后先在这里预览。复制会把图片放进电脑剪贴板，保存时再选择位置。</p>
-          <div class="action-row">
-            <button id="adb-screenshot" class="btn btn-primary" type="button">截图</button>
+          <p>截取后先预览。可复制到剪贴板，保存时再选位置。</p>
+          <div id="screenshot-layout" class="screenshot-layout">
+            <div class="action-row screenshot-actions">
+              <button id="adb-screenshot" class="btn btn-primary" type="button">截图</button>
+              <button id="screenshot-copy" class="btn btn-primary" type="button" hidden>复制</button>
+              <button id="screenshot-save" class="btn btn-primary" type="button" hidden>保存</button>
+            </div>
+            <div id="screenshot-preview" class="screenshot-preview" hidden>
+              <div class="screenshot-stage">
+                <img id="screenshot-preview-image" alt="手机截图">
+              </div>
+            </div>
           </div>
           <div id="yadb-screenshot-option" class="yadb-screenshot-option" hidden>
             <p>YADB 可以截取开启了防截屏的页面，适用于 Android 11 及更早的系统。需要先在设置页安装 YADB。</p>
@@ -228,27 +237,23 @@
               <button id="yadb-screenshot" class="btn btn-success" type="button">YADB 截图</button>
             </div>
           </div>
-          <div id="screenshot-preview" class="screenshot-preview" hidden>
-            <img id="screenshot-preview-image" alt="手机截图">
-            <div class="action-row screenshot-preview-actions">
-              <button id="screenshot-copy" class="btn btn-primary" type="button">复制</button>
-              <button id="screenshot-save" class="btn btn-primary" type="button">保存</button>
-            </div>
-            <button id="screenshot-save-result" class="saved-path" type="button" hidden></button>
-          </div>
         </div>
       </div>
 
       <div id="phone-tool-record" class="sub-tab-content">
         <div class="card">
-          <p>录制当前画面，码率 4 Mbps，最长 3 分钟。停止后选择保存位置。</p>
-          <div class="action-row">
-            <button id="screen-record" class="btn btn-primary" type="button">开始录屏</button>
-            <span id="screen-record-time" class="clipboard-result"></span>
-          </div>
-          <div id="screen-record-done" hidden>
-            <button id="screen-record-save" class="btn btn-primary" type="button">保存</button>
-            <button id="screen-record-result" class="saved-path" type="button" hidden></button>
+          <p>最长 3 分钟。停止后可播放，保存时再选位置。</p>
+          <div id="record-layout" class="screenshot-layout">
+            <div class="action-row screenshot-actions record-bar">
+              <button id="screen-record" class="btn btn-primary" type="button">开始录屏</button>
+              <span id="screen-record-time" class="record-time" hidden></span>
+              <button id="screen-record-save" class="btn btn-primary" type="button" hidden>保存</button>
+            </div>
+            <div id="screen-record-preview" class="screenshot-preview" hidden>
+              <div class="screenshot-stage">
+                <video id="screen-record-video" controls controlsList="nodownload noplaybackrate noremoteplayback" playsinline preload="auto" disablepictureinpicture></video>
+              </div>
+            </div>
           </div>
         </div>
       </div>
