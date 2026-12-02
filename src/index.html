@@ -27,10 +27,6 @@
         <img src="res/img/folder-line-light.svg" class="tab-icon" data-icon-name="folder" alt="files">
         <span>文件管理</span>
       </button>
-      <button class="tab-button" data-tab="wireless">
-        <img src="res/img/wireless-line-light.svg" class="tab-icon" data-icon-name="wireless" alt="wireless">
-        <span>无线连接</span>
-      </button>
       <button class="tab-button" data-tab="devices">
         <img src="res/img/device-line-light.svg" class="tab-icon" data-icon-name="device" alt="devices">
         <span>设备信息</span>
@@ -277,29 +273,6 @@
         </div>
     </div>
 
-    <!-- 无线连接 -->
-    <div id="wireless" class="tab-content">
-      <div class="card">
-        <div class="section-header">
-          <h3>无线设备</h3>
-          <button id="scan-wireless-devices" class="btn btn-primary" type="button">扫描</button>
-        </div>
-        <p>点连接即可。若尚未配对，会弹出配对码窗口，请在手机上打开配对码页面再填六位码。扫描不到时，请在手机上关闭再打开无线调试。</p>
-        <div id="wireless-device-list" class="remembered-devices">
-          <div class="alert alert-warning">正在扫描...</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>ADB Wi-Fi</h3>
-        <p>Android 10 及更早没有无线调试，扫描也找不到。第一次请 USB 连上并授权后点启用；连接成功后会出现在上方历史里，之后点连接即可。从列表删除后需重新 USB 启用。</p>
-        <div class="action-row">
-          <button id="enable-adb-wifi" class="btn btn-primary">启用并连接</button>
-        </div>
-      </div>
-
-    </div>
-
     <!-- 设备信息 -->
     <div id="devices" class="tab-content">
       <div class="card">
@@ -341,8 +314,26 @@
           </div>
         </div>
 
-        <div class="settings-save-row">
-          <button id="save-settings" class="btn btn-primary" type="button">保存设置</button>
+      </div>
+
+      <div id="wireless">
+        <div class="card">
+          <div class="section-header">
+            <h3>无线设备</h3>
+            <button id="scan-wireless-devices" class="btn btn-primary" type="button">扫描</button>
+          </div>
+          <p>点连接即可。若尚未配对，会弹出配对码窗口，请在手机上打开配对码页面再填六位码。扫描不到时，请在手机上关闭再打开无线调试。</p>
+          <div id="wireless-device-list" class="remembered-devices">
+            <div class="alert alert-warning">正在扫描...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>ADB Wi-Fi</h3>
+          <p>Android 10 及更早没有无线调试，扫描也找不到。第一次请 USB 连上并授权后点启用；连接成功后会出现在上方历史里，之后点连接即可。从列表删除后需重新 USB 启用。</p>
+          <div class="action-row">
+            <button id="enable-adb-wifi" class="btn btn-primary">启用并连接</button>
+          </div>
         </div>
       </div>
     </div>

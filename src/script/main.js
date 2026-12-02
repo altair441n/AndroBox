@@ -582,7 +582,32 @@ function bindExecutablePicker(buttonId, inputId, title) {
     });
     if (result && result[0]) {
       input.value = result[0];
+      if (inputId === 'adb-path') persistAdbPath();
     }
+  });
+}
+
+function persistAdbPath() {
+  const input = document.getElementById('adb-path');
+  if (!input) return Promise.resolve();
+  const next = input.value.trim();
+  input.value = next;
+  return services.loadConfig().then(async config => {
+    const previous = String(config.adbPath || '').trim();
+    if (previous === next && !Object.prototype.hasOwnProperty.call(config, 'screenshotDir')) return;
+    if (next) config.adbPath = next;
+    else delete config.adbPath;
+    delete config.screenshotDir;
+    await services.saveConfig(config);
+    if (typeof services.stopDeviceMonitor === 'function') services.stopDeviceMonitor();
+    if (typeof services.startDeviceMonitor === 'function') services.startDeviceMonitor();
+    await services.checkAdbStatus();
+    if (typeof services.refreshDeviceList === 'function') {
+      await services.refreshDeviceList();
+    }
+  }).catch(error => {
+    console.error('保存 ADB 路径失败:', error);
+    services.showToast('保存 ADB 路径失败');
   });
 }
 
@@ -599,7 +624,8 @@ let pluginVisible = true;
 let lastWirelessListFingerprint = '';
 
 function isWirelessTabActive() {
-  return document.getElementById('wireless').classList.contains('active');
+  const settings = document.getElementById('settings');
+  return Boolean(settings && settings.classList.contains('active'));
 }
 
 function isWirelessVisible() {
@@ -631,7 +657,7 @@ function stopWirelessPolling() {
 function watchWirelessTab() {
   document.querySelectorAll('.tab-button').forEach(button => {
     button.addEventListener('click', () => {
-      if (button.getAttribute('data-tab') === 'wireless') startWirelessPolling();
+      if (button.getAttribute('data-tab') === 'settings') startWirelessPolling();
       else stopWirelessPolling();
     });
   });
@@ -921,6 +947,7 @@ function bindEvents() {
   });
 
   bindExecutablePicker('select-adb-path', 'adb-path', '选择 ADB 可执行文件');
+  document.getElementById('adb-path').addEventListener('change', persistAdbPath);
 
   document.getElementById('install-yadb').addEventListener('click', function () {
     const action = this.textContent.trim() || '安装';
@@ -943,26 +970,6 @@ function bindEvents() {
         services.showToast(`卸载失败: ${error.details || error.message}`);
       }
     }).then(() => updateYadbStatus());
-  });
-
-  // 保存设置
-  document.getElementById('save-settings').addEventListener('click', function () {
-    runBusy(this, async () => {
-      try {
-        const adbPath = document.getElementById('adb-path').value.trim();
-
-        const config = await services.loadConfig();
-        config.adbPath = adbPath;
-        delete config.screenshotDir;
-
-        await services.saveConfig(config);
-        services.showToast('设置已保存');
-        await services.checkAdbStatus();
-      } catch (error) {
-        console.error('保存设置出错:', error);
-        services.showToast('保存设置失败');
-      }
-    });
   });
 
   // 刷新设备按钮
