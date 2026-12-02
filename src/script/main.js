@@ -231,7 +231,12 @@ function updateClipboardSyncUI({ready, reason} = {}) {
   controls.hidden = !ready;
   hint.hidden = ready;
 
-  if (ready) return;
+  if (ready) {
+    fitClipboardField(document.getElementById('phone-clipboard-text'));
+    const result = document.getElementById('phone-clipboard-result');
+    if (result && !result.hidden) fitClipboardField(result);
+    return;
+  }
 
   resetPhoneClipboardPreview();
 
@@ -772,13 +777,40 @@ function prepareSelectedApk(kind, apkPath) {
   }
 }
 
+function fitClipboardField(field) {
+  if (!field || field.getClientRects().length === 0) return;
+  field.style.overflowY = 'hidden';
+  field.style.height = 'auto';
+  const max = parseFloat(getComputedStyle(field).maxHeight);
+  const border = field.offsetHeight - field.clientHeight;
+  const next = field.scrollHeight + border;
+  if (Number.isFinite(max) && next > max) {
+    field.style.height = `${max}px`;
+    field.style.overflowY = 'auto';
+    return;
+  }
+  field.style.height = `${next}px`;
+  field.style.overflowY = 'hidden';
+}
+
 function initPhoneClipboardField() {
   const input = document.getElementById('phone-clipboard-text');
   if (!input) return;
   const maxLength = services.PHONE_TEXT_MAX_LENGTH || 2000;
   input.maxLength = maxLength;
   input.placeholder = `最多 ${maxLength} 字`;
-  input.addEventListener('input', syncClearPhoneClipboardButton);
+  input.addEventListener('input', () => {
+    fitClipboardField(input);
+    syncClearPhoneClipboardButton();
+  });
+  const result = document.getElementById('phone-clipboard-result');
+  if (result) {
+    result.addEventListener('input', () => {
+      fitClipboardField(result);
+      resetCopyButton(document.getElementById('copy-phone-clipboard'));
+    });
+  }
+  fitClipboardField(input);
   syncClearPhoneClipboardButton();
 }
 
@@ -943,6 +975,7 @@ function bindEvents() {
     const input = document.getElementById('phone-clipboard-text');
     if (!input || !input.value) return;
     input.value = '';
+    fitClipboardField(input);
     syncClearPhoneClipboardButton();
     input.focus();
   });
@@ -1095,6 +1128,7 @@ function readPhoneClipboardInput(text) {
   }
   if (input) {
     input.value = value;
+    fitClipboardField(input);
     syncClearPhoneClipboardButton();
   }
   return {input, value};
@@ -1109,6 +1143,7 @@ function runSendToPhone(text) {
     const ok = await services.writeToClipboard(value);
     if (ok && input) {
       input.value = '';
+      fitClipboardField(input);
       syncClearPhoneClipboardButton();
     }
     return ok;
@@ -1124,20 +1159,22 @@ function runSendAndPaste(text) {
     const ok = await services.sendAndPaste(value);
     if (ok && input) {
       input.value = '';
+      fitClipboardField(input);
       syncClearPhoneClipboardButton();
     }
     return ok;
   });
 }
 
-let phoneClipboardContent = '';
 let currentScreenshotBase64 = '';
 
 function resetPhoneClipboardPreview() {
-  phoneClipboardContent = '';
   const result = document.getElementById('phone-clipboard-result');
   const button = document.getElementById('copy-phone-clipboard');
-  clearTip(result);
+  if (result) {
+    result.value = '';
+    result.hidden = true;
+  }
   if (button) {
     button.hidden = true;
     resetCopyButton(button);
@@ -1145,22 +1182,24 @@ function resetPhoneClipboardPreview() {
 }
 
 function showPhoneClipboardContent(content) {
-  phoneClipboardContent = content;
   const result = document.getElementById('phone-clipboard-result');
   const button = document.getElementById('copy-phone-clipboard');
   if (!result || !button) return;
-  const preview = content.replace(/\s+/g, ' ').trim();
-  result.textContent = preview || '（空白）';
-  result.setAttribute('data-tip', content);
-  result.setAttribute('data-tip-select', '');
-  result.removeAttribute('title');
+  result.value = content;
+  result.hidden = false;
+  fitClipboardField(result);
   button.hidden = false;
   resetCopyButton(button);
 }
 
 function copyPhoneClipboardText() {
-  if (!phoneClipboardContent) return false;
-  if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(phoneClipboardContent) === false) {
+  const result = document.getElementById('phone-clipboard-result');
+  const text = result ? result.value : '';
+  if (!text) {
+    services.showToast('没有可复制的文字');
+    return false;
+  }
+  if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(text) === false) {
     services.showToast('复制失败');
     return false;
   }

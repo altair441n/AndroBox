@@ -200,18 +200,18 @@
           <div id="clipboard-sync-hint" class="alert alert-warning">没有找到已连接的设备。</div>
           <div id="clipboard-sync-controls" hidden>
             <div class="form-group phone-clipboard-group">
-              <textarea id="phone-clipboard-text" class="phone-clipboard-text" rows="4" placeholder="最多 2000 字"></textarea>
+              <textarea id="phone-clipboard-text" class="phone-clipboard-text" rows="1" placeholder="最多 2000 字"></textarea>
               <div class="action-row phone-clipboard-actions">
                 <button id="send-to-phone" class="btn btn-primary">发送到手机</button>
                 <button id="send-and-paste" class="btn btn-primary">输入到手机</button>
                 <button id="clear-phone-clipboard" class="btn btn-danger" type="button" disabled>清空</button>
               </div>
             </div>
-            <div class="action-row phone-clipboard-result-row">
+            <div class="action-row">
               <button id="phone-clipboard" class="btn btn-success" type="button">手机剪贴板</button>
               <button id="copy-phone-clipboard" class="btn btn-primary" type="button" hidden>复制</button>
-              <span id="phone-clipboard-result" class="clipboard-result"></span>
             </div>
+            <textarea id="phone-clipboard-result" class="phone-clipboard-text" rows="1" hidden></textarea>
           </div>
         </div>
       </div>

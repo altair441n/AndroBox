@@ -45,7 +45,6 @@ input,
 textarea,
 .device-info-value,
 .device-info-panel,
-.clipboard-result,
 .alert,
 .command-output,
 .selected-file,
@@ -860,19 +859,23 @@ td::-webkit-scrollbar-thumb:hover {
 
 .phone-clipboard-text {
   display: block;
-  min-height: 5.5rem;
+  height: calc(1.6em + 18px);
+  min-height: calc(1.6em + 18px);
+  max-height: 9rem;
   resize: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  line-height: 1.45;
+  overflow-y: hidden;
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.6;
   white-space: pre-wrap;
+}
+
+.phone-clipboard-text[hidden] {
+  display: none !important;
 }
 
 .phone-clipboard-actions {
   margin-top: 0;
-}
-
-.phone-clipboard-result-row {
-  flex-wrap: nowrap;
 }
 
 #phone-tool-screenshot .card,
@@ -1042,21 +1045,6 @@ td::-webkit-scrollbar-thumb:hover {
 
 .action-row + .action-row {
   margin-top: 10px;
-}
-
-/* 按钮旁结果：单行 ellipsis；全文用 data-tip，仅在被截断时弹出 */
-.clipboard-result {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: .875rem;
-  color: #666;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dark-mode .clipboard-result {
-  color: #aaa;
 }
 
 .form-grid {
