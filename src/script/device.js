@@ -487,6 +487,23 @@ function getSelectedDeviceId() {
   return deviceState.selectedId;
 }
 
+// 冷启动时，功能指令可能早于第一次设备刷新。未完成前先挂起解析。
+// finishDeviceStartup 必须保持同一个函数，preload 取出的是导出时的引用。
+let deviceStartupReady = Promise.resolve();
+let releaseDeviceStartup = () => {};
+
+function beginDeviceStartup() {
+  deviceStartupReady = new Promise(resolve => {
+    releaseDeviceStartup = resolve;
+  });
+}
+
+function finishDeviceStartup() {
+  const release = releaseDeviceStartup;
+  releaseDeviceStartup = () => {};
+  release();
+}
+
 function chooseDeviceId(devices, preferredId = null, currentId = null) {
   const preferred = resolvePreferredDeviceId(devices, preferredId);
   if (preferred) return preferred;
@@ -501,6 +518,7 @@ function chooseDeviceId(devices, preferredId = null, currentId = null) {
 async function resolveTargetDeviceId(explicitId = null) {
   if (explicitId) return explicitId;
 
+  await deviceStartupReady;
   if (deviceListRefreshInflight) await waitForDeviceListRefreshIdle();
 
   const adbMap = await getAdbDevices();
@@ -519,6 +537,10 @@ async function resolveTargetDeviceId(explicitId = null) {
       });
     }
     return selectedId;
+  }
+
+  if (deviceState.selectedId && deviceState.devices.some(device => device.id === deviceState.selectedId)) {
+    return deviceState.selectedId;
   }
 
   deviceState.devices = [];
@@ -626,6 +648,8 @@ function wirelessApi() {
 module.exports = {
   getConnectedDevices,
   refreshDeviceList,
+  beginDeviceStartup,
+  finishDeviceStartup,
   getSelectedDeviceId,
   ensureSelectedDeviceId,
   resolveTargetDeviceId,

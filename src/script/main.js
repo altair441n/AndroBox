@@ -35,6 +35,8 @@ async function init() {
   initPairModal();
   initDeleteModal();
   ensureWirelessListDelegation();
+  // 必须在注册 onPluginEnter 之前挂起，否则冷启动的安装指令会先于设备列表执行
+  services.beginDeviceStartup();
   bindEvents();
   watchWirelessTab();
   initPhoneClipboardField();
@@ -46,8 +48,12 @@ async function init() {
     pathReady.finally(() => {
       services.startDeviceMonitor();
       services.checkAdbStatus();
-      services.refreshDeviceList();
-      updateYadbStatus();
+      Promise.resolve(services.refreshDeviceList())
+        .catch(error => console.error('加载设备列表失败:', error))
+        .finally(() => {
+          services.finishDeviceStartup();
+          updateYadbStatus();
+        });
     });
   });
 }

@@ -40,6 +40,8 @@ window.services = {
   // 设备信息相关函数
   getConnectedDevices: device.getConnectedDevices,
   refreshDeviceList: device.refreshDeviceList,
+  beginDeviceStartup: device.beginDeviceStartup,
+  finishDeviceStartup: device.finishDeviceStartup,
   getSelectedDeviceId: device.getSelectedDeviceId,
   ensureSelectedDeviceId: device.ensureSelectedDeviceId,
   resolveTargetDeviceId: device.resolveTargetDeviceId,
