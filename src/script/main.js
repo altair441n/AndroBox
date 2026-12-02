@@ -772,6 +772,52 @@ function enterPhoneTools(action, phoneTab) {
   return typeof action === 'function' ? action() : action;
 }
 
+function hidePluginWindow() {
+  if (typeof utools !== 'undefined' && typeof utools.hideMainWindow === 'function') {
+    utools.hideMainWindow(true);
+  }
+}
+
+function showPluginWindow() {
+  if (typeof utools !== 'undefined' && typeof utools.showMainWindow === 'function') {
+    utools.showMainWindow();
+  }
+}
+
+function closePluginWindow() {
+  if (typeof utools !== 'undefined' && typeof utools.outPlugin === 'function') {
+    utools.outPlugin();
+    return;
+  }
+  hidePluginWindow();
+}
+
+// 这些指令已设 mainHide。这里再藏一次，避免偶发闪一下。
+// 成功发一条短通知后退出；失败再打开窗口，让失败提示看得见。
+function enterQuietly(action, doneMessage) {
+  hidePluginWindow();
+  return Promise.resolve()
+    .then(action)
+    .then(ok => {
+      if (!ok) {
+        showPluginWindow();
+        return;
+      }
+      if (typeof utools !== 'undefined' && typeof utools.showNotification === 'function') {
+        utools.showNotification(doneMessage);
+      }
+      closePluginWindow();
+    })
+    .catch(error => {
+      services.showToast(error.details || error.message || '操作失败');
+      showPluginWindow();
+    });
+}
+
+function enterPhoneTextQuietly(action, doneMessage) {
+  return enterQuietly(() => enterPhoneTools(action, 'clipboard'), doneMessage);
+}
+
 function bindEvents() {
   // 处理安装 APK 文件选择
   document.getElementById('select-install-apk').addEventListener('click', function () {
@@ -931,6 +977,10 @@ function bindEvents() {
 
   // 监听插件进入事件
   utools.onPluginEnter(({code, type, payload}) => {
+    const quietEnter = (type === 'over' && (code === 'send_to_phone' || code === 'type_to_phone'))
+      || code === 'phone_clipboard'
+      || (code === 'upload_to_phone' && type === 'files');
+    if (quietEnter) hidePluginWindow();
     pluginVisible = true;
     if (typeof services.startDeviceMonitor === 'function') {
       services.startDeviceMonitor();
@@ -949,11 +999,18 @@ function bindEvents() {
         services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'))
       );
     } else if (code === 'send_to_phone' && type === 'over') {
-      enterPhoneTools(() => runSendToPhone(payload), 'clipboard');
+      enterPhoneTextQuietly(() => runSendToPhone(payload), '已发送');
     } else if (code === 'type_to_phone' && type === 'over') {
-      enterPhoneTools(() => runSendAndPaste(payload), 'clipboard');
+      enterPhoneTextQuietly(() => runSendAndPaste(payload), '已输入');
     } else if (code === 'phone_clipboard') {
-      enterPhoneTools(() => runCopyFromPhone(), 'clipboard');
+      enterQuietly(async () => {
+        const copied = await enterPhoneTools(() => runCopyFromPhone(), 'clipboard');
+        if (!copied) return false;
+        return copyPhoneClipboardText();
+      }, '已复制');
+    } else if (code === 'upload_to_phone' && type === 'files') {
+      const paths = (Array.isArray(payload) ? payload : []).map(file => file && file.path).filter(Boolean);
+      enterQuietly(() => services.uploadToPhoneDownload(paths), '已上传');
     } else if (code === 'phone_screenshot') {
       enterPhoneTools(() => runAdbScreenshot(), 'screenshot');
     }
@@ -984,26 +1041,30 @@ function readPhoneClipboardInput(text) {
 function runSendToPhone(text) {
   const button = document.getElementById('send-to-phone');
   const packed = readPhoneClipboardInput(text);
-  if (!packed) return Promise.resolve();
+  if (!packed) return Promise.resolve(false);
   const {input, value} = packed;
   return runBusy(button, async () => {
-    if (await services.writeToClipboard(value) && input) {
+    const ok = await services.writeToClipboard(value);
+    if (ok && input) {
       input.value = '';
       syncClearPhoneClipboardButton();
     }
+    return ok;
   });
 }
 
 function runSendAndPaste(text) {
   const button = document.getElementById('send-and-paste');
   const packed = readPhoneClipboardInput(text);
-  if (!packed) return Promise.resolve();
+  if (!packed) return Promise.resolve(false);
   const {input, value} = packed;
   return runBusy(button, async () => {
-    if (await services.sendAndPaste(value) && input) {
+    const ok = await services.sendAndPaste(value);
+    if (ok && input) {
       input.value = '';
       syncClearPhoneClipboardButton();
     }
+    return ok;
   });
 }
 
@@ -1036,12 +1097,13 @@ function showPhoneClipboardContent(content) {
 }
 
 function copyPhoneClipboardText() {
-  if (!phoneClipboardContent) return;
+  if (!phoneClipboardContent) return false;
   if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(phoneClipboardContent) === false) {
     services.showToast('复制失败');
-    return;
+    return false;
   }
   markCopiedButton(document.getElementById('copy-phone-clipboard'));
+  return true;
 }
 
 function runCopyFromPhone() {
@@ -1050,9 +1112,10 @@ function runCopyFromPhone() {
     const content = await services.readFromClipboard();
     if (!content) {
       resetPhoneClipboardPreview();
-      return;
+      return false;
     }
     showPhoneClipboardContent(content);
+    return true;
   });
 }
 

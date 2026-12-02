@@ -79,7 +79,8 @@ window.services = {
   defaultScreenshotFileName: phoneTools.defaultScreenshotFileName,
   saveScreenshotPng: phoneTools.saveScreenshotPng,
 
-  mountFileManager: files.mountFileManager
+  mountFileManager: files.mountFileManager,
+  uploadToPhoneDownload: files.uploadToPhoneDownload
 };
 
 // 预热配置与 PATH。init 里仍 await loadConfig；ADB 检查挂在 pathReady 之后

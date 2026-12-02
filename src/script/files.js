@@ -2,11 +2,12 @@ const path = require('path');
 const fsp = require('fs').promises;
 const {execAdbRaw, execAdbOrThrow, withDevice, formatAdbError} = require('./adb');
 const {getCachedConfig, loadConfig, saveConfig} = require('./settings');
-const {getDeviceSnapshot} = require('./device');
+const {getDeviceSnapshot, resolveTargetDeviceId} = require('./device');
 const {showLoading, removeLoading, showToast, runBusy} = require('./utils');
 const {refreshTip, bindAppTips} = require('./tip');
 
 const DEFAULT_REMOTE_DIR = '/sdcard';
+const PHONE_DOWNLOAD_DIR = '/sdcard/Download';
 // 快捷方式绕回上级时停住。不是 Android 或 Android Studio 的限制。
 const COPY_DEPTH_LIMIT = 16;
 
@@ -512,6 +513,33 @@ function downloadConflictMessage(item) {
     return `「${item.name}」已存在。将覆盖其中的同名文件，电脑上多出的文件会保留。副本将保存为「${item.copyName}」。`;
   }
   return `「${item.name}」已存在。将覆盖原内容，副本将保存为「${item.copyName}」。`;
+}
+
+async function uploadToPhoneDownload(localPaths) {
+  const paths = (Array.isArray(localPaths) ? localPaths : [])
+    .map(item => (item && typeof item === 'object' ? item.path : item))
+    .map(item => String(item || '').trim())
+    .filter(Boolean);
+  if (!paths.length) throw new Error('没有可上传的文件');
+
+  const deviceId = await resolveTargetDeviceId();
+  await ensureRemoteDir(deviceId, PHONE_DOWNLOAD_DIR);
+  const listed = await listRemoteFiles(deviceId, PHONE_DOWNLOAD_DIR, {refresh: true});
+  const existing = (listed.entries || []).map(entry => entry.name);
+  const items = [];
+  for (const localPath of paths) {
+    let directory = false;
+    try {
+      directory = (await fsp.stat(localPath)).isDirectory();
+    } catch (error) {
+      throw new Error(`无法读取 ${path.basename(localPath)}`);
+    }
+    items.push({localPath, name: path.basename(localPath), directory});
+  }
+  const plan = planUploadNames(items, existing, 'copy');
+  if (!plan.length) throw new Error('没有可上传的文件');
+  await copyLocalFilesToRemote(deviceId, PHONE_DOWNLOAD_DIR, plan);
+  return true;
 }
 
 async function copyLocalFilesToRemote(deviceId, remoteDir, plan) {
@@ -1574,5 +1602,7 @@ module.exports = {
   ensureRemoteDir,
   copyRemoteEntriesToLocal,
   copyLocalFilesToRemote,
+  uploadToPhoneDownload,
+  PHONE_DOWNLOAD_DIR,
   mountFileManager
 };

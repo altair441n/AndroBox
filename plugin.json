@@ -42,6 +42,7 @@
     {
       "code": "send_to_phone",
       "explain": "发送到手机",
+      "mainHide": true,
       "cmds": [
         {
           "type": "over",
@@ -54,6 +55,7 @@
     {
       "code": "type_to_phone",
       "explain": "输入到手机",
+      "mainHide": true,
       "cmds": [
         {
           "type": "over",
@@ -66,7 +68,29 @@
     {
       "code": "phone_clipboard",
       "explain": "手机剪贴板",
+      "mainHide": true,
       "cmds": ["手机剪贴板"]
+    },
+    {
+      "code": "upload_to_phone",
+      "explain": "上传到手机",
+      "mainHide": true,
+      "cmds": [
+        {
+          "type": "files",
+          "label": "上传到手机",
+          "fileType": "file",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        {
+          "type": "files",
+          "label": "上传到手机",
+          "fileType": "directory",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      ]
     },
     {
       "code": "phone_screenshot",
