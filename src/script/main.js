@@ -670,6 +670,7 @@ function watchWirelessTab() {
       pluginVisible = false;
       stopWirelessPolling();
       teardownUiListeners();
+      stopRecordingForHide();
       if (services && typeof services.stopDeviceMonitor === 'function') {
         services.stopDeviceMonitor();
       }
@@ -683,7 +684,36 @@ function clearTip(element) {
   element.textContent = '';
   element.removeAttribute('data-tip');
   element.removeAttribute('data-tip-select');
+  element.removeAttribute('data-path');
   element.removeAttribute('title');
+}
+
+function resetSaveOffer(saveButton, pathButton) {
+  if (saveButton) saveButton.hidden = false;
+  if (!pathButton) return;
+  pathButton.hidden = true;
+  clearTip(pathButton);
+}
+
+function showSavedPath(saveButton, pathButton, localPath) {
+  if (saveButton) saveButton.hidden = true;
+  if (!pathButton) return;
+  pathButton.hidden = false;
+  pathButton.textContent = localPath;
+  pathButton.setAttribute('data-path', localPath);
+  pathButton.setAttribute('data-tip', localPath);
+  pathButton.setAttribute('data-tip-select', '');
+  pathButton.removeAttribute('title');
+}
+
+function copySavedPath(pathButton) {
+  const filePath = pathButton && pathButton.getAttribute('data-path');
+  if (!filePath) return;
+  if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(filePath) === false) {
+    services.showToast('复制失败');
+    return;
+  }
+  services.showToast('已复制');
 }
 
 function resetCopyButton(button) {
@@ -933,6 +963,22 @@ function bindEvents() {
     saveScreenshotImage();
   });
 
+  document.getElementById('screenshot-save-result').addEventListener('click', function () {
+    copySavedPath(this);
+  });
+
+  document.getElementById('screen-record').addEventListener('click', function () {
+    toggleScreenRecord();
+  });
+
+  document.getElementById('screen-record-save').addEventListener('click', function () {
+    saveScreenRecordFile();
+  });
+
+  document.getElementById('screen-record-result').addEventListener('click', function () {
+    copySavedPath(this);
+  });
+
   document.getElementById('enable-adb-wifi').addEventListener('click', function () {
     runBusy(this, async () => {
       try {
@@ -1020,6 +1066,8 @@ function bindEvents() {
       enterQuietly(() => services.uploadToPhoneDownload(paths), '已上传');
     } else if (code === 'phone_screenshot') {
       enterPhoneTools(() => runAdbScreenshot(), 'screenshot');
+    } else if (code === 'phone_record') {
+      enterPhoneTools(null, 'record');
     }
   });
 }
@@ -1134,7 +1182,7 @@ function showScreenshotPreview(base64) {
   img.onload = () => box.scrollIntoView({block: 'nearest'});
   img.src = `data:image/png;base64,${base64}`;
   box.hidden = false;
-  clearTip(document.getElementById('screenshot-save-result'));
+  resetSaveOffer(document.getElementById('screenshot-save'), document.getElementById('screenshot-save-result'));
   resetCopyButton(document.getElementById('screenshot-copy'));
 }
 
@@ -1175,13 +1223,11 @@ function saveScreenshotImage() {
   return runBusy(button, async () => {
     try {
       const localPath = String(await services.saveScreenshotPng(currentScreenshotBase64, savePath));
-      const result = document.getElementById('screenshot-save-result');
-      if (result) {
-        result.textContent = `已保存：${localPath}`;
-        result.setAttribute('data-tip', localPath);
-        result.setAttribute('data-tip-select', '');
-        result.removeAttribute('title');
-      }
+      showSavedPath(
+        document.getElementById('screenshot-save'),
+        document.getElementById('screenshot-save-result'),
+        localPath
+      );
       services.showToast('截图已保存');
     } catch (error) {
       services.showToast(`保存失败: ${error.details || error.message}`);
@@ -1201,4 +1247,144 @@ function runYadbScreenshot() {
     document.getElementById('yadb-screenshot'),
     () => services.captureYadbScreenshot()
   );
+}
+
+let recordPoll = null;
+let recordReadyPath = '';
+let recordCompleting = null;
+let suppressRecordDialog = false;
+
+function formatRecordTime(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = String(Math.floor(total / 60)).padStart(2, '0');
+  const seconds = String(total % 60).padStart(2, '0');
+  return `${minutes}:${seconds}`;
+}
+
+function setRecordButton(recording) {
+  const button = document.getElementById('screen-record');
+  if (!button) return;
+  button.textContent = recording ? '停止录屏' : '开始录屏';
+  button.classList.toggle('btn-danger', recording);
+  button.classList.toggle('btn-primary', !recording);
+}
+
+function stopRecordPoll() {
+  if (!recordPoll) return;
+  clearInterval(recordPoll);
+  recordPoll = null;
+}
+
+function startRecordPoll() {
+  stopRecordPoll();
+  recordPoll = setInterval(() => {
+    const status = services.screenRecordStatus();
+    const time = document.getElementById('screen-record-time');
+    if (status.recording) {
+      if (time) time.textContent = formatRecordTime(status.elapsedMs);
+      return;
+    }
+    stopRecordPoll();
+    const button = document.getElementById('screen-record');
+    runBusy(button, () => completeRecording(false)).then(result => offerScreenRecordSave(result));
+  }, 500);
+}
+
+function showRecordingReady(result) {
+  recordReadyPath = result.localPath;
+  setRecordButton(false);
+  const time = document.getElementById('screen-record-time');
+  const label = result.hitLimit ? `已达 3 分钟上限 ${formatRecordTime(result.elapsedMs)}` : `录制完成 ${formatRecordTime(result.elapsedMs)}`;
+  if (time) time.textContent = label;
+  const done = document.getElementById('screen-record-done');
+  if (done) done.hidden = false;
+  resetSaveOffer(document.getElementById('screen-record-save'), document.getElementById('screen-record-result'));
+  if (result.hitLimit) services.showToast('已达到 3 分钟上限');
+}
+
+function completeRecording(stopRequested) {
+  if (!recordCompleting) {
+    recordCompleting = services.finishScreenRecord(stopRequested).then(result => {
+      showRecordingReady(result);
+      return result;
+    }).catch(error => {
+      setRecordButton(false);
+      services.showToast(`录屏失败: ${error.details || error.message}`);
+      return null;
+    }).finally(() => {
+      recordCompleting = null;
+    });
+  }
+  return recordCompleting;
+}
+
+let recordOffered = false;
+
+function offerScreenRecordSave(result) {
+  if (recordOffered || suppressRecordDialog || !result || !result.localPath) return;
+  recordOffered = true;
+  saveScreenRecordFile();
+}
+
+function saveScreenRecordFile() {
+  if (!recordReadyPath) return;
+  if (typeof utools === 'undefined' || typeof utools.showSaveDialog !== 'function') {
+    services.showToast('当前环境无法选择保存位置');
+    return;
+  }
+  const savePath = utools.showSaveDialog({
+    title: '保存录屏',
+    defaultPath: services.defaultScreenRecordFileName(),
+    buttonLabel: '保存',
+    filters: [{name: 'MP4 视频', extensions: ['mp4']}]
+  });
+  if (!savePath) return;
+  const button = document.getElementById('screen-record-save');
+  return runBusy(button, async () => {
+    try {
+      const localPath = String(await services.saveScreenRecord(recordReadyPath, savePath));
+      showSavedPath(
+        document.getElementById('screen-record-save'),
+        document.getElementById('screen-record-result'),
+        localPath
+      );
+      services.showToast('录屏已保存');
+    } catch (error) {
+      services.showToast(`保存失败: ${error.details || error.message}`);
+    }
+  });
+}
+
+function toggleScreenRecord() {
+  const button = document.getElementById('screen-record');
+  if (button && button.classList.contains('btn-danger')) {
+    stopRecordPoll();
+    return runBusy(button, () => completeRecording(true)).then(result => offerScreenRecordSave(result));
+  }
+  suppressRecordDialog = false;
+  recordOffered = false;
+  return runBusy(button, async () => {
+    try {
+      await services.startScreenRecord();
+      recordReadyPath = '';
+      const done = document.getElementById('screen-record-done');
+      if (done) done.hidden = true;
+      resetSaveOffer(document.getElementById('screen-record-save'), document.getElementById('screen-record-result'));
+      const time = document.getElementById('screen-record-time');
+      if (time) time.textContent = '00:00';
+      setRecordButton(true);
+      startRecordPoll();
+    } catch (error) {
+      setRecordButton(false);
+      services.showToast(`录屏失败: ${error.details || error.message}`);
+    }
+  });
+}
+
+function stopRecordingForHide() {
+  suppressRecordDialog = true;
+  stopRecordPoll();
+  if (!services || typeof services.screenRecordStatus !== 'function') return;
+  if (!services.screenRecordStatus().recording) return;
+  completeRecording(true).catch(() => {});
 }

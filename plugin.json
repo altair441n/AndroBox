@@ -96,6 +96,11 @@
       "code": "phone_screenshot",
       "explain": "手机截图",
       "cmds": ["手机截图"]
+    },
+    {
+      "code": "phone_record",
+      "explain": "手机录屏",
+      "cmds": ["手机录屏"]
     }
   ]
 }

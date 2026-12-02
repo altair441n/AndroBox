@@ -875,7 +875,8 @@ td::-webkit-scrollbar-thumb:hover {
   flex-wrap: nowrap;
 }
 
-#phone-tool-screenshot .card {
+#phone-tool-screenshot .card,
+#phone-tool-record .card {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -883,6 +884,7 @@ td::-webkit-scrollbar-thumb:hover {
 
 #phone-tool-screenshot .card > p,
 #phone-tool-screenshot .card > .alert,
+#phone-tool-record .card > p,
 .yadb-screenshot-option > p {
   margin-bottom: 0;
 }
@@ -930,6 +932,48 @@ td::-webkit-scrollbar-thumb:hover {
 
 .screenshot-preview-actions {
   margin-top: 0;
+}
+
+.saved-path {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: .875rem;
+  line-height: 1.4;
+  color: #666;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-path:hover {
+  text-decoration: underline;
+}
+
+.dark-mode .saved-path {
+  color: #aaa;
+}
+
+#screenshot-save[hidden],
+#screen-record-save[hidden],
+.saved-path[hidden] {
+  display: none !important;
+}
+
+#screen-record-done {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#screen-record-done[hidden] {
+  display: none !important;
 }
 
 /* 端口是四位数字，跟着容器拉满整行会显得很空 */

@@ -1,12 +1,17 @@
 const path = require('path');
 const fsp = require('fs').promises;
-const {getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
-const {execAdb, withDevice} = require('./adb');
+const {spawn} = require('child_process');
+const {getAdbPath, getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
+const {execAdb, withDevice, formatAdbError} = require('./adb');
 const {resolveTargetDeviceId} = require('./device');
 const {getTempDir} = require('./utils');
 
 const ADB_SCREENSHOT_REMOTE = '/data/local/tmp/androbox_screenshot.png';
 const YADB_SCREENSHOT_REMOTE = '/data/local/tmp/yadb_screenshot.png';
+const SCREEN_RECORD_REMOTE = '/data/local/tmp/androbox_record.mp4';
+// Android Studio 录屏选项的默认码率。screenrecord 自身把时长钳在 180 秒。
+const SCREEN_RECORD_BIT_RATE = '4000000';
+const SCREEN_RECORD_TIME_LIMIT_SEC = 180;
 
 function mediaExecOptions(extra = {}) {
   return Object.assign({}, getAdbExecOptions({
@@ -95,12 +100,204 @@ async function saveScreenshotPng(base64, localPath) {
   return target;
 }
 
-// 预留：手机录屏可落在同模块（ADB screenrecord / 拉取）
-// async function recordScreenToConfiguredDir(...) { ... }
+function buildScreenRecordArgs(remotePath) {
+  return [
+    'screenrecord',
+    '--bit-rate', SCREEN_RECORD_BIT_RATE,
+    '--time-limit', String(SCREEN_RECORD_TIME_LIMIT_SEC),
+    remotePath
+  ];
+}
+
+function explainScreenRecordError(text) {
+  const raw = String(text || '');
+  if (/not found|inaccessible or not found/i.test(raw)) return '当前系统不支持录屏';
+  if (/secure|virtual display|permission denied/i.test(raw)) return '当前页面可能开启了防截屏';
+  return formatAdbError(raw, '录屏失败');
+}
+
+function defaultScreenRecordFileName() {
+  return `AndroBox-${screenshotStamp()}.mp4`;
+}
+
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function spawnAdb(args) {
+  const options = getAdbExecOptions();
+  return spawn(getAdbPath(), args, {
+    env: options.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true
+  });
+}
+
+function waitChild(child, timeoutMs) {
+  if (child.exitCode != null || child.signalCode != null) return Promise.resolve(child.exitCode);
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve(child.exitCode);
+    });
+  });
+}
+
+// 停止时向设备上的 screenrecord 发 SIGINT，让它写完 mp4。这是 Android Studio 取消录屏的做法。
+async function interruptScreenRecord(deviceId, child) {
+  try {
+    await execAdb(
+      withDevice(deviceId, ['shell', 'kill -INT $(pidof screenrecord)']),
+      mediaExecOptions({timeout: 5000})
+    );
+  } catch (error) {
+    if (child.exitCode == null) child.kill('SIGINT');
+  }
+}
+
+async function assertMp4(localPath) {
+  const stat = await fsp.stat(localPath).catch(() => null);
+  if (!stat || stat.size < 32) throw new Error('录屏文件为空，请稍后再停止');
+  const fh = await fsp.open(localPath, 'r');
+  try {
+    const head = Buffer.alloc(12);
+    await fh.read(head, 0, 12, 0);
+    if (head.toString('ascii', 4, 8) !== 'ftyp') throw new Error('录屏文件不完整');
+    const tailSize = Math.min(stat.size, 512 * 1024);
+    const tail = Buffer.alloc(tailSize);
+    await fh.read(tail, 0, tailSize, Math.max(0, stat.size - tailSize));
+    if (!tail.includes(Buffer.from('moov'))) throw new Error('录屏文件不完整，请再录一次');
+  } finally {
+    await fh.close();
+  }
+}
+
+let activeRecording = null;
+let lastRecordingPath = '';
+
+async function startScreenRecord(deviceId = null) {
+  if (activeRecording) throw new Error('正在录屏');
+  const targetDeviceId = await requireDevice(deviceId);
+  if (lastRecordingPath) {
+    await fsp.unlink(lastRecordingPath).catch(() => {});
+    lastRecordingPath = '';
+  }
+  await execAdb(
+    withDevice(targetDeviceId, ['shell', 'rm', '-f', SCREEN_RECORD_REMOTE]),
+    mediaExecOptions({timeout: 5000})
+  ).catch(() => {});
+
+  const child = spawnAdb(withDevice(targetDeviceId, ['shell', ...buildScreenRecordArgs(SCREEN_RECORD_REMOTE)]));
+  const session = {
+    child,
+    deviceId: targetDeviceId,
+    startedAt: Date.now(),
+    stopRequested: false,
+    stderr: '',
+    finishPromise: null
+  };
+  const appendOutput = chunk => {
+    if (session.stderr.length < 8192) session.stderr += chunk.toString();
+  };
+  child.stdout.on('data', appendOutput);
+  child.stderr.on('data', appendOutput);
+  child.on('error', error => {
+    session.spawnError = error;
+  });
+  activeRecording = session;
+  await delay(700);
+  if (session.spawnError || child.exitCode != null) {
+    if (child.exitCode == null) child.kill('SIGKILL');
+    if (activeRecording === session) activeRecording = null;
+    throw new Error(explainScreenRecordError(session.stderr || (session.spawnError && session.spawnError.message)));
+  }
+  return {timeLimitSec: SCREEN_RECORD_TIME_LIMIT_SEC};
+}
+
+function screenRecordStatus() {
+  if (!activeRecording) return {recording: false, elapsedMs: 0};
+  const running = activeRecording.child.exitCode == null && activeRecording.child.signalCode == null && !activeRecording.finishPromise;
+  return {recording: running, elapsedMs: Date.now() - activeRecording.startedAt};
+}
+
+async function finalizeRecording(session) {
+  try {
+    if (session.child.exitCode == null && session.child.signalCode == null) {
+      await interruptScreenRecord(session.deviceId, session.child);
+      let code = await waitChild(session.child, 8000);
+      if (code == null) {
+        session.child.kill('SIGINT');
+        code = await waitChild(session.child, 2000);
+      }
+      if (code == null) {
+        session.child.kill('SIGKILL');
+        await waitChild(session.child, 2000);
+      }
+    }
+    const localPath = path.join(getTempDir(), `androbox-record-${process.pid}-${Date.now()}.mp4`);
+    try {
+      await execAdb(
+        withDevice(session.deviceId, ['pull', SCREEN_RECORD_REMOTE, localPath]),
+        mediaExecOptions({timeout: 120000})
+      );
+      await assertMp4(localPath);
+    } catch (error) {
+      await fsp.unlink(localPath).catch(() => {});
+      throw error;
+    }
+    lastRecordingPath = localPath;
+    return {
+      localPath,
+      hitLimit: !session.stopRequested,
+      elapsedMs: Date.now() - session.startedAt
+    };
+  } catch (error) {
+    if (!error.message || error.message === '未知错误') {
+      throw new Error(explainScreenRecordError(session.stderr));
+    }
+    throw error;
+  } finally {
+    await execAdb(
+      withDevice(session.deviceId, ['shell', 'rm', '-f', SCREEN_RECORD_REMOTE]),
+      mediaExecOptions({timeout: 5000})
+    ).catch(() => {});
+    if (activeRecording === session) activeRecording = null;
+  }
+}
+
+function finishScreenRecord(stopRequested = false) {
+  if (!activeRecording) throw new Error('没有正在进行的录屏');
+  if (stopRequested) activeRecording.stopRequested = true;
+  if (!activeRecording.finishPromise) {
+    activeRecording.finishPromise = finalizeRecording(activeRecording);
+  }
+  return activeRecording.finishPromise;
+}
+
+async function saveScreenRecord(sourcePath, destPath) {
+  const source = String(sourcePath || '').trim();
+  let target = String(destPath || '').trim();
+  if (!source) throw new Error('没有可保存的录屏');
+  if (!target) throw new Error('没有选择保存位置');
+  if (!path.extname(target)) target += '.mp4';
+  await fsp.mkdir(path.dirname(target), {recursive: true});
+  await fsp.copyFile(source, target);
+  return target;
+}
 
 module.exports = {
   defaultScreenshotFileName,
   captureAdbScreenshot,
   captureYadbScreenshot,
-  saveScreenshotPng
+  saveScreenshotPng,
+  buildScreenRecordArgs,
+  explainScreenRecordError,
+  SCREEN_RECORD_BIT_RATE,
+  SCREEN_RECORD_TIME_LIMIT_SEC,
+  defaultScreenRecordFileName,
+  startScreenRecord,
+  screenRecordStatus,
+  finishScreenRecord,
+  saveScreenRecord
 };

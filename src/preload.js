@@ -78,6 +78,11 @@ window.services = {
   captureYadbScreenshot: phoneTools.captureYadbScreenshot,
   defaultScreenshotFileName: phoneTools.defaultScreenshotFileName,
   saveScreenshotPng: phoneTools.saveScreenshotPng,
+  defaultScreenRecordFileName: phoneTools.defaultScreenRecordFileName,
+  startScreenRecord: phoneTools.startScreenRecord,
+  screenRecordStatus: phoneTools.screenRecordStatus,
+  finishScreenRecord: phoneTools.finishScreenRecord,
+  saveScreenRecord: phoneTools.saveScreenRecord,
 
   mountFileManager: files.mountFileManager,
   uploadToPhoneDownload: files.uploadToPhoneDownload

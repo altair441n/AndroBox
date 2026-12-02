@@ -191,6 +191,7 @@
       <div class="sub-tab-buttons" role="tablist">
         <button type="button" class="sub-tab-button active" data-phone-tab="clipboard">剪贴板同步</button>
         <button type="button" class="sub-tab-button" data-phone-tab="screenshot">手机截图</button>
+        <button type="button" class="sub-tab-button" data-phone-tab="record">手机录屏</button>
       </div>
 
       <div id="phone-tool-clipboard" class="sub-tab-content active">
@@ -233,7 +234,21 @@
               <button id="screenshot-copy" class="btn btn-primary" type="button">复制</button>
               <button id="screenshot-save" class="btn btn-primary" type="button">保存</button>
             </div>
-            <span id="screenshot-save-result" class="clipboard-result"></span>
+            <button id="screenshot-save-result" class="saved-path" type="button" hidden></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="phone-tool-record" class="sub-tab-content">
+        <div class="card">
+          <p>录制当前画面，码率 4 Mbps，最长 3 分钟。停止后选择保存位置。</p>
+          <div class="action-row">
+            <button id="screen-record" class="btn btn-primary" type="button">开始录屏</button>
+            <span id="screen-record-time" class="clipboard-result"></span>
+          </div>
+          <div id="screen-record-done" hidden>
+            <button id="screen-record-save" class="btn btn-primary" type="button">保存</button>
+            <button id="screen-record-result" class="saved-path" type="button" hidden></button>
           </div>
         </div>
       </div>
