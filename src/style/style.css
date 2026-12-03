@@ -887,20 +887,8 @@ td::-webkit-scrollbar-thumb:hover {
 
 #phone-tool-screenshot .card > p,
 #phone-tool-screenshot .card > .alert,
-#phone-tool-record .card > p,
-.yadb-screenshot-option > p {
+#phone-tool-record .card > p {
   margin-bottom: 0;
-}
-
-.yadb-screenshot-option {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 0;
-}
-
-.yadb-screenshot-option[hidden] {
-  display: none !important;
 }
 
 .screenshot-layout {

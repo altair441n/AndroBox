@@ -284,7 +284,7 @@ async function readScreenRecord(localPath) {
 async function saveScreenRecord(sourcePath, destPath) {
   const source = String(sourcePath || '').trim();
   let target = String(destPath || '').trim();
-  if (!source) throw new Error('没有可保存的录屏');
+  if (!source || source !== lastRecordingPath) throw new Error('没有可保存的录屏');
   if (!target) throw new Error('没有选择保存位置');
   if (!path.extname(target)) target += '.mp4';
   await fsp.mkdir(path.dirname(target), {recursive: true});

@@ -173,6 +173,25 @@ function switchToTab(tabId) {
 let envPathPromise = null;
 let envPathLoaded = false;
 
+// 已指定绝对路径，或当前 PATH 里就能跑起 adb 时，不必再 source shell 配置。
+async function adbReadyWithoutShell() {
+  let adbPath = 'adb';
+  try {
+    const settings = require('./settings');
+    await settings.loadConfig();
+    adbPath = String(settings.getAdbPath() || 'adb').trim() || 'adb';
+  } catch (error) {
+    adbPath = 'adb';
+  }
+  if (path.isAbsolute(adbPath)) return true;
+  try {
+    await execFileAsync(adbPath, ['version'], {timeout: 3000});
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
 // 加载环境变量的 PATH（进程内只跑一次，preload/main 共用）
 function loadEnvPath() {
   if (envPathLoaded) return Promise.resolve();
@@ -185,7 +204,9 @@ function loadEnvPath() {
       const pathsFromConfig = [];
       const currentPath = process.env.PATH || '';
 
-      if (platform !== 'win32') {
+      if (platform !== 'win32' && await adbReadyWithoutShell()) {
+        console.log('当前已能找到 ADB，跳过 shell 配置');
+      } else if (platform !== 'win32') {
         let configFiles = [];
 
         if (platform === 'darwin') {

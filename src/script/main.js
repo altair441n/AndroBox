@@ -174,7 +174,6 @@ async function updateYadbStatus() {
     installButton.disabled = true;
     removeButton.disabled = true;
     updateClipboardSyncUI({ready: false, reason: 'no-device'});
-    updateScreenshotOption();
     return;
   }
 
@@ -220,7 +219,6 @@ async function updateYadbStatus() {
     removeButton.disabled = true;
     updateClipboardSyncUI({ready: false, reason: 'missing'});
   }
-  updateScreenshotOption();
 }
 
 function updateClipboardSyncUI({ready, reason} = {}) {
@@ -249,13 +247,6 @@ function updateClipboardSyncUI({ready, reason} = {}) {
   } else {
     hint.textContent = '当前设备未安装 YADB，请先到设置页安装。';
   }
-}
-
-function updateScreenshotOption() {
-  const option = document.getElementById('yadb-screenshot-option');
-  if (!option) return;
-  const sdk = services.getSelectedDeviceSdk();
-  option.hidden = !(sdk !== null && sdk <= 30);
 }
 
 let pairModalContext = null;
@@ -996,10 +987,6 @@ function bindEvents() {
     runAdbScreenshot();
   });
 
-  document.getElementById('yadb-screenshot').addEventListener('click', function () {
-    runYadbScreenshot();
-  });
-
   document.getElementById('screenshot-copy').addEventListener('click', function () {
     copyScreenshotImage();
   });
@@ -1293,17 +1280,26 @@ function saveScreenshotImage() {
   });
 }
 
+// Android 11 及更早可用 YADB 截取防截屏页面。未安装或版本不一致时用普通截图。
+async function captureScreenshotForDevice() {
+  const sdk = services.getSelectedDeviceSdk();
+  if (sdk !== null && sdk <= 30) {
+    try {
+      const status = await services.checkYadb();
+      if (status && status.exists && !status.outdated) {
+        return services.captureYadbScreenshot();
+      }
+    } catch (error) {
+      console.error('YADB 截图不可用，改用普通截图:', error);
+    }
+  }
+  return services.captureAdbScreenshot();
+}
+
 function runAdbScreenshot() {
   return captureScreenshot(
     document.getElementById('adb-screenshot'),
-    () => services.captureAdbScreenshot()
-  );
-}
-
-function runYadbScreenshot() {
-  return captureScreenshot(
-    document.getElementById('yadb-screenshot'),
-    () => services.captureYadbScreenshot()
+    () => captureScreenshotForDevice()
   );
 }
 
