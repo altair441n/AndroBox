@@ -54,6 +54,7 @@ window.services = {
 
   // YADB（剪贴板等）
   PHONE_TEXT_MAX_LENGTH: yadb.PHONE_TEXT_MAX_LENGTH,
+  YADB_VERSION: yadb.YADB_VERSION,
   writeToClipboard: yadb.writeToClipboard,
   sendAndPaste: yadb.sendAndPaste,
   readFromClipboard: yadb.readFromClipboard,

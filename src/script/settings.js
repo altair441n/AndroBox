@@ -178,14 +178,14 @@ async function checkAdbStatus() {
   if (result.installed) {
     adbStatus.textContent = '';
     const strong = document.createElement('strong');
-    strong.textContent = 'ADB 已安装!';
+    strong.textContent = 'ADB 已安装！';
     adbStatus.appendChild(strong);
-    adbStatus.appendChild(document.createTextNode(` 版本: ${result.version}`));
+    adbStatus.appendChild(document.createTextNode(` 版本：${result.version}`));
     adbStatus.className = 'alert alert-success';
   } else {
     adbStatus.textContent = '';
     const strong = document.createElement('strong');
-    strong.textContent = 'ADB 未安装或未添加到环境变量!';
+    strong.textContent = 'ADB 未安装或未添加到环境变量！';
     adbStatus.appendChild(strong);
     adbStatus.appendChild(document.createTextNode(' 请在设置中配置 ADB 路径。'));
     adbStatus.className = 'alert alert-danger';

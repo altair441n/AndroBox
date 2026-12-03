@@ -159,6 +159,24 @@ function escapeHtml(value) {
 let yadbStatusSeq = 0;
 let lastYadbCheckedDeviceId = null;
 
+function formatYadbVersion(version) {
+  if (!version) return '';
+  return String(version).startsWith('v') ? String(version) : `v${version}`;
+}
+
+function renderYadbInstalledStatus(statusElement, status) {
+  statusElement.textContent = '';
+  const strong = document.createElement('strong');
+  strong.textContent = 'YADB 已安装！';
+  statusElement.appendChild(strong);
+  const parts = [];
+  if (status.version) parts.push(`版本：${formatYadbVersion(status.version)}`);
+  parts.push(`路径：${status.path}`);
+  if (status.outdated && status.targetVersion) parts.push(`可更新到 ${formatYadbVersion(status.targetVersion)}`);
+  statusElement.appendChild(document.createTextNode(` ${parts.join('；')}`));
+  statusElement.className = 'alert alert-success';
+}
+
 async function updateYadbStatus() {
   const statusElement = document.getElementById('yadb-status');
   const installButton = document.getElementById('install-yadb');
@@ -171,7 +189,7 @@ async function updateYadbStatus() {
     statusElement.textContent = '没有找到已连接的设备。';
     statusElement.className = 'alert alert-warning';
     installButton.textContent = '安装';
-    installButton.disabled = true;
+    installButton.disabled = false;
     removeButton.disabled = true;
     updateClipboardSyncUI({ready: false, reason: 'no-device'});
     return;
@@ -195,16 +213,9 @@ async function updateYadbStatus() {
       installButton.textContent = '安装';
       removeButton.disabled = true;
       updateClipboardSyncUI({ready: false, reason: 'missing'});
-    } else if (status.outdated) {
-      statusElement.textContent = '设备上的 YADB 与插件不一致，点「更新」覆盖安装。';
-      statusElement.className = 'alert alert-warning';
-      installButton.textContent = '更新';
-      removeButton.disabled = false;
-      updateClipboardSyncUI({ready: false, reason: 'outdated'});
     } else {
-      statusElement.textContent = `YADB 已安装：${status.path}`;
-      statusElement.className = 'alert alert-success';
-      installButton.textContent = '重装';
+      renderYadbInstalledStatus(statusElement, status);
+      installButton.textContent = status.outdated ? '更新' : '重装';
       removeButton.disabled = false;
       updateClipboardSyncUI({ready: true});
     }
@@ -240,8 +251,6 @@ function updateClipboardSyncUI({ready, reason} = {}) {
 
   if (reason === 'no-device') {
     hint.textContent = '没有找到已连接的设备。';
-  } else if (reason === 'outdated') {
-    hint.textContent = '当前设备的 YADB 需要更新，请先到设置页更新后再使用剪贴板同步。';
   } else if (reason === 'checking') {
     hint.textContent = '正在检测 YADB...';
   } else {
@@ -329,9 +338,70 @@ function initPairModal() {
         services.refreshDeviceList(result.endpoint);
         refreshWirelessPanel({discover: true});
       } catch (error) {
-        services.showToast(`配对失败: ${error.details || error.message}`);
+        services.showToast(`配对失败：${error.details || error.message}`);
       }
     });
+  });
+}
+
+function copyYadbRepoLink() {
+  const link = document.getElementById('yadb-repo-link');
+  const text = link ? (link.getAttribute('data-repo') || link.textContent.trim()) : '';
+  if (!text) return;
+  let copied = false;
+  if (typeof utools !== 'undefined' && typeof utools.copyText === 'function') {
+    copied = utools.copyText(text) !== false;
+  }
+  if (!copied) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.select();
+    try {
+      copied = document.execCommand('copy');
+    } catch (error) {
+      copied = false;
+    }
+    area.remove();
+  }
+  services.showToast(copied ? '已复制' : '复制失败');
+}
+
+function fillYadbDownloadVersion() {
+  const version = services.YADB_VERSION;
+  document.querySelectorAll('[data-yadb-version]').forEach(node => {
+    node.textContent = version;
+  });
+}
+
+function confirmYadbDownload() {
+  fillYadbDownloadVersion();
+  const modal = document.getElementById('yadb-download-modal');
+  const confirm = document.getElementById('yadb-download-confirm');
+  const cancel = document.getElementById('yadb-download-cancel');
+  const dismiss = modal.querySelector('[data-yadb-dismiss]');
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      modal.hidden = true;
+      confirm.removeEventListener('click', onConfirm);
+      cancel.removeEventListener('click', onCancel);
+      dismiss.removeEventListener('click', onCancel);
+      document.removeEventListener('keydown', onKey);
+      resolve(ok);
+    };
+    const onConfirm = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKey = (event) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    confirm.addEventListener('click', onConfirm);
+    cancel.addEventListener('click', onCancel);
+    dismiss.addEventListener('click', onCancel);
+    document.addEventListener('keydown', onKey);
+    modal.hidden = false;
   });
 }
 
@@ -403,7 +473,7 @@ function initDeleteModal() {
         closeDeleteModal();
         services.showToast('已删除');
       } catch (error) {
-        services.showToast(`删除失败: ${error.details || error.message}`);
+        services.showToast(`删除失败：${error.details || error.message}`);
       } finally {
         await refreshWirelessPanel({discover: true});
       }
@@ -510,7 +580,7 @@ function ensureWirelessListDelegation() {
           if (needsPairingDialog(error, item.dataset.mode)) {
             openPairModal(pairContextFromItem(item));
           } else {
-            services.showToast(`连接失败: ${error.details || error.message}`);
+            services.showToast(`连接失败：${error.details || error.message}`);
           }
         } finally {
           refreshWirelessPanel({discover: true});
@@ -531,7 +601,7 @@ function ensureWirelessListDelegation() {
           services.showToast('已断开');
           services.refreshDeviceList();
         } catch (error) {
-          services.showToast(`断开失败: ${error.details || error.message}`);
+          services.showToast(`断开失败：${error.details || error.message}`);
         } finally {
           refreshWirelessPanel({discover: true});
         }
@@ -610,7 +680,7 @@ function persistAdbPath() {
 function refreshWirelessPanel(options = {}) {
   ensureWirelessListDelegation();
   return refreshWirelessDeviceList(options).catch(error => {
-    services.showToast(`刷新失败: ${error.details || error.message}`);
+    services.showToast(`刷新失败：${error.details || error.message}`);
   });
 }
 
@@ -750,7 +820,7 @@ function initDropZones() {
 function prepareSelectedApk(kind, apkPath) {
   const filename = apkPath.split(/[\\/]/).pop();
   if (kind === 'install') {
-    document.getElementById('selected-install-file').textContent = '已选择: ' + filename;
+    document.getElementById('selected-install-file').textContent = '已选择：' + filename;
     const reinstallBtn = document.getElementById('reinstall-apk-btn');
     if (reinstallBtn) {
       reinstallBtn.disabled = false;
@@ -759,7 +829,7 @@ function prepareSelectedApk(kind, apkPath) {
     }
     return;
   }
-  document.getElementById('selected-analyze-file').textContent = '已选择: ' + filename;
+  document.getElementById('selected-analyze-file').textContent = '已选择：' + filename;
   const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
   if (reanalyzeBtn) {
     reanalyzeBtn.disabled = false;
@@ -1013,7 +1083,7 @@ function bindEvents() {
         services.refreshDeviceList(result.endpoint);
         refreshWirelessPanel({discover: true});
       } catch (error) {
-        services.showToast(`连接失败: ${error.details || error.message}`);
+        services.showToast(`连接失败：${error.details || error.message}`);
       }
     });
   });
@@ -1021,16 +1091,25 @@ function bindEvents() {
   bindExecutablePicker('select-adb-path', 'adb-path', '选择 ADB 可执行文件');
   document.getElementById('adb-path').addEventListener('change', persistAdbPath);
 
+  document.getElementById('yadb-repo-link').addEventListener('click', copyYadbRepoLink);
+
   document.getElementById('install-yadb').addEventListener('click', function () {
-    const action = this.textContent.trim() || '安装';
-    runBusy(this, async () => {
-      try {
-        await services.pushYadb();
-        services.showToast(`${action}成功`);
-      } catch (error) {
-        services.showToast(`${action}失败: ${error.details || error.message}`);
-      }
-    }).then(() => updateYadbStatus());
+    const button = this;
+    const action = button.textContent.trim() || '安装';
+    confirmYadbDownload().then((ok) => {
+      if (!ok) return;
+      return runBusy(button, async () => {
+        try {
+          await services.pushYadb();
+          services.showToast(`${action}成功`);
+        } catch (error) {
+          const message = error.details || error.message || '';
+          services.showToast(message === '文件已校验，请先连接一个设备'
+            ? message
+            : `${action}失败：${message}`);
+        }
+      }).then(() => updateYadbStatus());
+    });
   });
 
   document.getElementById('remove-yadb').addEventListener('click', function () {
@@ -1039,7 +1118,7 @@ function bindEvents() {
         await services.removeYadb();
         services.showToast('已卸载');
       } catch (error) {
-        services.showToast(`卸载失败: ${error.details || error.message}`);
+        services.showToast(`卸载失败：${error.details || error.message}`);
       }
     }).then(() => updateYadbStatus());
   });
@@ -1240,7 +1319,7 @@ function captureScreenshot(button, task) {
     try {
       showScreenshotPreview(await task());
     } catch (error) {
-      services.showToast(`截图失败: ${error.details || error.message}`);
+      services.showToast(`截图失败：${error.details || error.message}`);
     }
   });
 }
@@ -1275,22 +1354,22 @@ function saveScreenshotImage() {
       showSavedPath(document.getElementById('screenshot-save'), localPath);
       services.showToast('截图已保存');
     } catch (error) {
-      services.showToast(`保存失败: ${error.details || error.message}`);
+      services.showToast(`保存失败：${error.details || error.message}`);
     }
   });
 }
 
-// Android 11 及更早可用 YADB 截取防截屏页面。未安装或版本不一致时用普通截图。
+// Android 11 及更早且设备上已有 YADB 时，用 YADB 截取防截屏页面，其余用 screencap。
 async function captureScreenshotForDevice() {
   const sdk = services.getSelectedDeviceSdk();
   if (sdk !== null && sdk <= 30) {
     try {
       const status = await services.checkYadb();
-      if (status && status.exists && !status.outdated) {
+      if (status && status.exists) {
         return services.captureYadbScreenshot();
       }
     } catch (error) {
-      console.error('YADB 截图不可用，改用普通截图:', error);
+      console.error('YADB 截图未完成，改走 screencap:', error);
     }
   }
   return services.captureAdbScreenshot();
@@ -1422,7 +1501,7 @@ function completeRecording(stopRequested) {
     }).catch(error => {
       setRecordButton(false);
       setRecordTime('');
-      services.showToast(`录屏失败: ${error.details || error.message}`);
+      services.showToast(`录屏失败：${error.details || error.message}`);
       return null;
     }).finally(() => {
       recordCompleting = null;
@@ -1486,7 +1565,7 @@ function saveScreenRecordFile() {
       showSavedPath(document.getElementById('screen-record-save'), localPath);
       services.showToast('录屏已保存');
     } catch (error) {
-      services.showToast(`保存失败: ${error.details || error.message}`);
+      services.showToast(`保存失败：${error.details || error.message}`);
     }
   });
 }
@@ -1513,7 +1592,7 @@ function toggleScreenRecord() {
       return true;
     } catch (error) {
       setRecordButton(false);
-      services.showToast(`录屏失败: ${error.details || error.message}`);
+      services.showToast(`录屏失败：${error.details || error.message}`);
       return false;
     }
   }).then(started => {

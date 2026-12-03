@@ -419,7 +419,7 @@ function analyzeApk(apkPath, sourceButton) {
       if (selectBtn) selectBtn.disabled = false;
       if (reanalyzeBtn) reanalyzeBtn.disabled = false;
 
-      showError(apkCard, '分析失败: ' + error, 0);
+      showError(apkCard, '分析失败：' + error, 0);
       console.error('分析 APK 出错:', error);
       throw error;
     });

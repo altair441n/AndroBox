@@ -71,7 +71,7 @@ async function pullScreenshotBase64(deviceId, remotePath) {
   }
 }
 
-// ADB screencap（手机工具；与 YADB 无关）。返回 PNG 的 base64，不落盘。
+// screencap 的 PNG 以 base64 留在内存，保存时再写入用户选择的位置。
 async function captureAdbScreenshot(deviceId = null) {
   const targetDeviceId = await requireDevice(deviceId);
   await execAdb(
@@ -81,7 +81,7 @@ async function captureAdbScreenshot(deviceId = null) {
   return pullScreenshotBase64(targetDeviceId, ADB_SCREENSHOT_REMOTE);
 }
 
-// 依赖设备上的 YADB；入口放在手机工具，实现走 yadb 命令。返回 PNG 的 base64，不落盘。
+// YADB -screenshot 的 PNG 以 base64 留在内存，保存时再写入用户选择的位置。
 async function captureYadbScreenshot(deviceId = null) {
   const yadb = require('./yadb');
   const targetDeviceId = await yadb.ensureYadb(await requireDevice(deviceId));

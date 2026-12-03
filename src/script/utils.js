@@ -82,7 +82,7 @@ function showError(container, message, duration = 3000) {
   const errorDiv = document.createElement('div');
   errorDiv.className = 'alert alert-danger';
   const strong = document.createElement('strong');
-  strong.textContent = '错误: ';
+  strong.textContent = '错误：';
   errorDiv.appendChild(strong);
   errorDiv.appendChild(document.createTextNode(String(message || '')));
   container.appendChild(errorDiv);

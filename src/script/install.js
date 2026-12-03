@@ -427,7 +427,7 @@ function installApk(filePath, sourceButton) {
         const successDiv = document.createElement('div');
         successDiv.className = 'alert alert-success';
         const strong = document.createElement('strong');
-        strong.textContent = '成功: ';
+        strong.textContent = '成功：';
         successDiv.appendChild(strong);
         successDiv.appendChild(document.createTextNode('APK 安装成功'));
         apkCard.appendChild(successDiv);
@@ -512,7 +512,7 @@ function initDropZone(dropZoneId, callback) {
         const extType = fileExt.substring(1); // 移除开头的点
         callback(filePath, extType);
       } else {
-        showToast('仅支持 .apk, .apks, .apkm 和 .xapk 文件类型');
+        showToast('仅支持 .apk、.apks、.apkm 和 .xapk 文件类型');
       }
     }
   });
