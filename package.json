@@ -1,9 +1,33 @@
 {
+  "name": "androbox",
+  "version": "2.0.3",
+  "description": "An Android development and debugging toolbox plugin for uTools",
+  "license": "MIT",
+  "author": "Altair",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/altair441n/AndroBox.git"
+  },
+  "homepage": "https://github.com/altair441n/AndroBox#readme",
+  "bugs": {
+    "url": "https://github.com/altair441n/AndroBox/issues"
+  },
+  "keywords": [
+    "utools",
+    "utools-plugin",
+    "android",
+    "adb",
+    "apk"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "pack": "bash scripts/pack.sh"
+  },
   "dependencies": {
     "adm-zip": "^0.5.16",
     "unzipper": "^0.12.5"
-  },
-  "scripts": {
-    "test": "node --test test/*.test.js"
   }
 }

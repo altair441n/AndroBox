@@ -1,6 +1,10 @@
 .DS_Store
+Thumbs.db
 .idea/
 .vscode/
+.cursor/
+.agents/
+.agent/
 build/
 dist/
 node_modules/
