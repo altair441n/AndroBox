@@ -1,6 +1,12 @@
-# AndroBox
+<p align="center">
+  <img src="./src/logo.png" alt="AndroBox" width="96" height="96" />
+</p>
 
-简体中文 | [English](./README.en.md)
+<h1 align="center">AndroBox</h1>
+
+<p align="center">
+  简体中文 | <a href="./README.en.md">English</a>
+</p>
 
 面向 Android 开发与日常调试的 [uTools](https://www.u-tools.cn/) 工具箱插件，将装包、解析安装包、设备文件互传、无线调试、剪贴板同步、截图与录屏整合到同一套快捷入口中，开箱即用。
 

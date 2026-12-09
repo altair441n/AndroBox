@@ -43,7 +43,6 @@ function collectApkFiles(dir) {
   return collectFiles(dir, name => name.toLowerCase().endsWith('.apk'));
 }
 
-// 格式化哈希值
 // 取不到指纹时这里放的是说明文案，只对真正的十六进制做格式化
 function isHexDigest(value) {
   return typeof value === 'string' && /^[0-9a-f:]+$/i.test(value) && value.replace(/:/g, '').length % 2 === 0;
@@ -51,9 +50,7 @@ function isHexDigest(value) {
 
 function formatHash(hash) {
   if (!isHexDigest(hash)) return hash;
-  // 移除所有冒号
   const cleanHash = hash.replace(/:/g, '');
-  // 每两个字符添加一个冒号
   return cleanHash.match(/.{1,2}/g).join(':').toUpperCase();
 }
 
@@ -331,7 +328,6 @@ function loadEnvPath() {
   return envPathPromise;
 }
 
-// 获取当前操作系统平台
 function getPlatform() {
   return process.platform;
 }
@@ -366,7 +362,6 @@ async function extractZipArchive(archivePath, destDir) {
   return absoluteDest;
 }
 
-// 导出所有函数
 module.exports = {
   escapeHtml,
   pathExists,

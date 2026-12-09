@@ -11,7 +11,6 @@ const {
   collectApkFiles
 } = require('./utils.js');
 
-// 格式化文件大小
 function formatFileSize(bytes) {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
@@ -22,7 +21,6 @@ function formatFileSize(bytes) {
 // 取不到指纹时直接把原因写在值上，比笼统的“未知”有用
 const SIGNATURE_UNSIGNED = 'APK 未签名';
 
-// 获取 APK 信息
 async function getApkFileInfo(apkPath) {
   try {
     const fileSizeInfo = await readFileSizeInfo(apkPath);
@@ -383,7 +381,6 @@ function getXapkFileInfo(packagePath) {
   return getArchivePackageInfo(packagePath, 'XAPK');
 }
 
-// 获取各种类型 APK 文件的信息的通用方法
 async function getApkInfo(apkPath) {
   const filename = apkPath.split(/[\\/]/).pop();
   const extension = filename.toLowerCase().split('.').pop();

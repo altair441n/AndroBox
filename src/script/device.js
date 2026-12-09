@@ -36,7 +36,6 @@ function getUsableDeviceIds(adbMap) {
     .map(([id]) => id);
 }
 
-// adb devices（async）
 async function getAdbDevices() {
   try {
     const output = await execAdb(['devices'], {timeout: 3000});
@@ -130,7 +129,6 @@ function getConnectionKind(deviceId) {
   return '无线调试';
 }
 
-// 获取当前可用设备详情
 async function getConnectedDevices(adbMap = null) {
   try {
     const statusMap = adbMap || await getAdbDevices();
@@ -467,14 +465,11 @@ async function resolveTargetDeviceSdk(explicitId = null) {
   return Number.isInteger(sdk) ? sdk : null;
 }
 
-// 监听设备连接状态变化
 let deviceMonitorProcess = null;
 let deviceMonitorStarting = false;
 let deviceMonitorGeneration = 0;
 let deviceMonitorRetryTimer = null;
-// 记录连续重试次数
 let retryCount = 0;
-// 最大连续重试次数
 const MAX_RETRY_COUNT = 3;
 
 function scheduleDeviceMonitorRetry(generation) {
@@ -570,7 +565,6 @@ function startDeviceMonitor() {
     });
 }
 
-// 停止设备监听
 function stopDeviceMonitor() {
   deviceMonitorGeneration++;
   deviceMonitorStarting = false;

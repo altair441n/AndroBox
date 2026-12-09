@@ -1,21 +1,15 @@
-// 全局 services / ui 变量
 let services;
 const ui = window.AndroBoxUI;
 
-// 页面加载后初始化功能
 document.addEventListener('DOMContentLoaded', () => {
   init().catch(error => console.error('初始化失败:', error));
 });
 
 async function init() {
-  // 获取 services 对象
   services = window.services;
 
-  // 初始化深色模式
   ui.initDarkMode();
-  // 初始化标签页
   ui.initTabs();
-  // 更新标签页图标
   updateTabIcons();
 
   // loadConfig 先完成；loadEnvPath 与首屏并行；checkAdbStatus / startDeviceMonitor 等 pathReady
@@ -58,7 +52,6 @@ async function init() {
   });
 }
 
-// 初始化图标观察器（监听暗黑模式变化和标签页切换）
 let tabIconObserver = null;
 let tabIconClickHandler = null;
 
@@ -106,7 +99,6 @@ function teardownUiListeners() {
   }
 }
 
-// 更新标签页图标
 function updateTabIcons() {
   const blank = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   document.querySelectorAll('.tab-button').forEach(button => {
@@ -119,7 +111,6 @@ function updateTabIcons() {
   });
 }
 
-// 初始化安装选项点击区域
 function initInstallOptions() {
   const optionContainers = document.querySelectorAll('#install-apk .form-check-inline');
 
@@ -1204,7 +1195,6 @@ function bindDropZone(dropZoneId, purpose, callback) {
   });
 }
 
-// 初始化文件拖放功能
 function initDropZones() {
   bindDropZone('install-drop-zone', 'install', (apkPath) => {
     prepareSelectedApk('install', apkPath);
@@ -1380,7 +1370,6 @@ function enterPhoneTextQuietly(action, doneMessage) {
 }
 
 function bindEvents() {
-  // 处理安装 APK 文件选择
   document.getElementById('select-install-apk').addEventListener('click', function () {
     let apkPath;
     try {
@@ -1396,14 +1385,12 @@ function bindEvents() {
     }
   });
 
-  // 重新安装 APK 按钮逻辑
   document.getElementById('reinstall-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
     runInstallApk(apkPath, this);
   });
 
-  // 处理分析 APK 文件选择
   document.getElementById('select-analyze-apk').addEventListener('click', function () {
     let apkPath;
     try {
@@ -1419,7 +1406,6 @@ function bindEvents() {
     }
   });
 
-  // 重新分析 APK 按钮逻辑
   document.getElementById('reanalyze-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
@@ -1525,7 +1511,6 @@ function bindEvents() {
     }).then(() => updateYadbStatus());
   });
 
-  // 刷新设备按钮
   document.getElementById('refresh-devices').addEventListener('click', function () {
     runBusy(this, async () => {
       await services.refreshDeviceList();

@@ -1,6 +1,12 @@
-# AndroBox
+<p align="center">
+  <img src="./src/logo.png" alt="AndroBox" width="96" height="96" />
+</p>
 
-[简体中文](./README.md) | English
+<h1 align="center">AndroBox</h1>
+
+<p align="center">
+  <a href="./README.md">简体中文</a> | English
+</p>
 
 An Android development and debugging toolbox plugin for [uTools](https://www.u-tools.cn/). It brings APK installation, package inspection, device file management, wireless ADB debugging, clipboard sync, screenshots, and screen recording together in one lightweight launcher workflow.
 

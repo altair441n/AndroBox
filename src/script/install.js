@@ -410,7 +410,6 @@ async function installApk(filePath, installOptions = ['-r']) {
   }
 }
 
-// 在设备上打开应用
 async function openAppOnDevice(deviceId, packageName) {
   const result = await runAdb(
     deviceId,

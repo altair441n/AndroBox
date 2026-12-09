@@ -1,8 +1,4 @@
-/* 与 Bootstrap 集成的自定义样式 - 覆盖部分默认样式和添加额外样式 */
-
-/* 自定义颜色变量，与 Bootstrap 集成 */
 :root {
-  /* 使用 Bootstrap 兼容的变量名 */
   --bs-primary: #007bff;
   --bs-success: #28a745;
   --bs-danger: #dc3545;
@@ -18,7 +14,6 @@
   box-sizing: border-box
 }
 
-/* 全局焦点样式覆盖 */
 *:focus {
   outline: none !important;
 }
@@ -729,7 +724,6 @@ td::-webkit-scrollbar-thumb:hover {
   align-items: center
 }
 
-/* 拖放区域样式 */
 .drop-zone {
   border: 2px dashed #ccc;
   border-radius: 8px;
@@ -1329,7 +1323,6 @@ textarea:focus-within {
   border-color: #80bdff !important;
 }
 
-/* 设备选择图标样式 */
 .device-select {
   width: 20px;
   height: 20px;
@@ -1358,7 +1351,6 @@ textarea:focus-within {
   cursor: default;
 }
 
-/* 设备选中状态样式 */
 .device-item.selected {
   border: 1px solid #1dcc4a;
 }
@@ -1417,7 +1409,6 @@ img {
   user-drag: none;
 }
 
-/* 安装选项样式 */
 .install-options {
   display: flex;
   flex-wrap: wrap;

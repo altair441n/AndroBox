@@ -45,7 +45,6 @@
     });
   }
 
-  // 切换到指定标签页
   function switchToTab(tabId) {
     document.querySelectorAll('.tab-buttons > .tab-button').forEach(btn => btn.classList.remove('active'));
     document.querySelectorAll('.tab-container > .tab-content').forEach(content => content.classList.remove('active'));
@@ -78,7 +77,6 @@
     }
   }
 
-  // 显示错误信息
   function showError(container, message, duration = 3000) {
     const errorDiv = document.createElement('div');
     errorDiv.className = 'alert alert-danger';
@@ -97,7 +95,6 @@
     return errorDiv;
   }
 
-  // 显示 Toast 消息
   function showToast(message, duration = 1500) {
     const toast = document.createElement('div');
     toast.className = 'toast';
