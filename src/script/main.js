@@ -121,26 +121,20 @@ function updateTabIcons() {
 
 // 初始化安装选项点击区域
 function initInstallOptions() {
-  // 获取所有安装选项容器
   const optionContainers = document.querySelectorAll('#install-apk .form-check-inline');
 
-  // 为每个容器添加点击事件
   optionContainers.forEach(container => {
     container.addEventListener('click', function (e) {
-      // 获取容器内的复选框
       const checkbox = this.querySelector('input[type="checkbox"]');
+      if (!checkbox) return;
 
-      // 如果点击的是复选框本身，不需要额外处理（交给原生处理）
-      if (e.target === checkbox) {
+      // 点击复选框本身或关联的 label 时交给原生处理，避免重复翻转抵消
+      if (e.target === checkbox || (e.target && e.target.closest && e.target.closest('label'))) {
         return;
       }
 
-      // 切换复选框的选中状态
       checkbox.checked = !checkbox.checked;
-
-      // 触发原生的change事件（如果需要）
-      const event = new Event('change', {bubbles: true});
-      checkbox.dispatchEvent(event);
+      checkbox.dispatchEvent(new Event('change', {bubbles: true}));
     });
   });
 }
@@ -1031,13 +1025,17 @@ function runInstallApk(filePath, sourceButton) {
       markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
       if (reinstallBtn) reinstallBtn.dataset.apkPath = filePath;
 
-      if (String(result || '').includes('Success') || String(result || '').includes('成功')) {
+      const outputText = String(result || '');
+      if (outputText.includes('Success') || outputText.includes('成功')) {
         const successDiv = document.createElement('div');
         successDiv.className = 'alert alert-success';
         const strong = document.createElement('strong');
         strong.textContent = '成功：';
         successDiv.appendChild(strong);
-        successDiv.appendChild(document.createTextNode('APK 安装成功'));
+        let suffix = 'APK 安装成功';
+        if (outputText.includes('应用已自动启动')) suffix = 'APK 安装成功，应用已自动启动';
+        else if (outputText.includes('应用启动失败')) suffix = 'APK 安装成功，但应用启动失败';
+        successDiv.appendChild(document.createTextNode(suffix));
         apkCard.appendChild(successDiv);
       } else {
         ui.showError(apkCard, '安装可能失败，请检查设备连接状态', 0);

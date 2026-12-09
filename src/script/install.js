@@ -9,7 +9,7 @@ const {
   collectApkFiles
 } = require('./utils.js');
 const {resolveTargetDeviceId} = require('./device.js');
-const {getApkInfo} = require('./analyze');
+const {parseApkPackage} = require('./apk-manifest.js');
 const {assertAuthorizedPath} = require('./path-guard');
 
 const ABI_SPLIT_TOKENS = ['arm64_v8a', 'armeabi_v7a', 'armeabi', 'x86_64', 'x86'];
@@ -48,16 +48,28 @@ function parseInstallResult({error, stdout, stderr}) {
 }
 
 function toAdbInstallFlags(options) {
+  const source = Array.isArray(options)
+    ? options
+    : (options && Array.isArray(options.flags) ? options.flags : []);
   const flags = [];
-  (Array.isArray(options) ? options : []).forEach(opt => {
+  source.forEach(opt => {
     if (!opt || opt === 'reinstall' || opt === 'launch') return;
-    if (typeof opt === 'string' && opt.startsWith('-')) flags.push(opt);
+    if (typeof opt === 'string' && opt.startsWith('-') && !flags.includes(opt)) {
+      flags.push(opt);
+    }
   });
   if (!flags.includes('-r')) flags.unshift('-r');
   return {
     flags,
     launchPackageName: options && options.launchPackageName ? options.launchPackageName : null
   };
+}
+
+function buildInstallArgs(apkFiles, options) {
+  const {flags} = toAdbInstallFlags(options);
+  return apkFiles.length === 1
+    ? ['install', ...flags, apkFiles[0]]
+    : ['install-multiple', ...flags, ...apkFiles];
 }
 
 function splitConfigToken(filePath) {
@@ -185,13 +197,11 @@ function orderBaseFirst(apkFiles) {
 }
 
 async function installApkPaths(deviceId, apkFiles, options) {
-  const {flags, launchPackageName} = toAdbInstallFlags(options);
+  const {launchPackageName} = toAdbInstallFlags(options);
   if (!deviceId) throw new Error('请先连接一个设备');
   if (!apkFiles.length) throw new Error('未找到可安装的 APK 文件');
 
-  const args = apkFiles.length === 1
-    ? ['install', ...flags, apkFiles[0]]
-    : ['install-multiple', ...flags, ...apkFiles];
+  const args = buildInstallArgs(apkFiles, options);
 
   console.log('执行安装命令:', getAdbPath(), args.join(' '));
   const result = parseInstallResult(await runAdb(deviceId, args));
@@ -208,10 +218,10 @@ async function extractArchiveToTemp(archivePath, prefix) {
 async function installSplitArchive(deviceId, archivePath, options, prefix) {
   const tempDir = await extractArchiveToTemp(archivePath, prefix);
   try {
-    const prepared = await handleInstallOption(deviceId, archivePath, options);
     let apkFiles = orderBaseFirst(await collectApkFiles(tempDir));
     if (!apkFiles.length) throw new Error('压缩包中未找到任何 APK 文件');
 
+    const prepared = await handleInstallOption(deviceId, apkFiles[0], options);
     const profile = await getDeviceInstallProfile(deviceId);
     apkFiles = orderBaseFirst(filterSplitsForDevice(apkFiles, profile));
     console.log('将安装这些分包:', apkFiles.map(file => path.basename(file)).join(', '));
@@ -239,16 +249,16 @@ async function installApkFile(deviceId, apkPath, options = ['-r']) {
   }, installed.output);
 }
 
-async function handleInstallOption(deviceId, apkPath, options = []) {
+async function handleInstallOption(deviceId, baseApkPath, options = [], packageNameHint = null) {
   const working = Array.isArray(options) ? options.slice() : ['-r'];
   const reinstall = working.includes('reinstall');
   const launch = working.includes('launch');
-  let packageName = null;
+  let packageName = packageNameHint || null;
 
-  if (reinstall || launch) {
+  if ((reinstall || launch) && !packageName && baseApkPath) {
     try {
-      const info = await getApkInfo(apkPath);
-      packageName = info.packageName;
+      const parsed = parseApkPackage(baseApkPath);
+      packageName = parsed && parsed.packageName ? parsed.packageName : null;
       if (!packageName || packageName === '无法解析') packageName = null;
     } catch (error) {
       console.error('解析包名失败', error);
@@ -293,13 +303,13 @@ function installApkmFile(deviceId, apkPath, options = ['-r']) {
 async function installXapkFile(deviceId, apkPath, options = ['-r']) {
   const tempDir = await extractArchiveToTemp(apkPath, 'androbox_xapk');
   try {
-    const prepared = await handleInstallOption(deviceId, apkPath, options);
-
     let baseApkFile = '';
+    let manifestPackageName = null;
     try {
       const manifestPath = path.join(tempDir, 'manifest.json');
       if (await pathExists(manifestPath)) {
         const manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+        if (manifest.package_name) manifestPackageName = String(manifest.package_name).trim() || null;
         if (manifest.split_apks && Array.isArray(manifest.split_apks)) {
           const baseApk = manifest.split_apks.find(apk => apk.id === 'base');
           if (baseApk && baseApk.file) {
@@ -315,6 +325,10 @@ async function installXapkFile(deviceId, apkPath, options = ['-r']) {
     if (baseApkFile && await pathExists(baseApkFile)) {
       apkFiles = [baseApkFile, ...apkFiles.filter(file => file !== baseApkFile)];
     }
+    if (!apkFiles.length) throw new Error('XAPK 文件中未找到任何 APK 文件');
+
+    // 先处理卸载重装，再推送 OBB，避免 uninstall 把刚推的 OBB 清掉
+    const prepared = await handleInstallOption(deviceId, apkFiles[0], options, manifestPackageName);
 
     const obbDir = path.join(tempDir, 'Android', 'obb');
     if (await pathExists(obbDir)) {
@@ -338,7 +352,6 @@ async function installXapkFile(deviceId, apkPath, options = ['-r']) {
       }
     }
 
-    if (!apkFiles.length) throw new Error('XAPK 文件中未找到任何 APK 文件');
     const profile = await getDeviceInstallProfile(deviceId);
     apkFiles = orderBaseFirst(filterSplitsForDevice(apkFiles, profile));
     const installed = await installApkPaths(deviceId, apkFiles, prepared);
@@ -387,10 +400,14 @@ async function openAppOnDevice(deviceId, packageName) {
     ['shell', 'monkey', '-p', packageName, '-c', 'android.intent.category.LAUNCHER', '1'],
     {timeout: 30000}
   );
+  const combined = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
   if (result.error) {
     const error = result.error;
-    error.details = (result.stderr || result.stdout || error.message).trim();
+    error.details = combined || error.message;
     throw error;
+  }
+  if (/No activities found to run|monkey aborted/i.test(combined)) {
+    throw new Error('未找到可启动的入口界面');
   }
   return true;
 }
@@ -400,6 +417,7 @@ module.exports = {
   openAppOnDevice,
   parseInstallResult,
   toAdbInstallFlags,
+  buildInstallArgs,
   filterSplitsForDevice,
   splitConfigToken,
   orderBaseFirst
