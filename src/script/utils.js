@@ -353,6 +353,15 @@ async function extractZipArchive(archivePath, destDir) {
   const absoluteDest = path.resolve(destDir);
   await fsp.mkdir(absoluteDest, {recursive: true});
   const directory = await unzipper.Open.file(archivePath);
+  for (const entry of directory.files || []) {
+    const entryPath = String(entry && entry.path || '').replace(/\\/g, '/');
+    if (!entryPath) continue;
+    const resolved = path.resolve(absoluteDest, entryPath);
+    const rel = path.relative(absoluteDest, resolved);
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      throw new Error(`压缩包包含非法路径：${entryPath}`);
+    }
+  }
   await directory.extract({path: absoluteDest, concurrency: 4});
   return absoluteDest;
 }

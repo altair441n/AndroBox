@@ -1059,7 +1059,10 @@ function formatAbis(abis) {
   return abis.join('、');
 }
 
+let analyzeApkSeq = 0;
+
 function runAnalyzeApk(apkPath, sourceButton) {
+  const seq = ++analyzeApkSeq;
   const apkCard = document.querySelector('#analyze-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
   previousMessages.forEach(message => message.remove());
@@ -1069,6 +1072,8 @@ function runAnalyzeApk(apkPath, sourceButton) {
   const selectBtn = document.getElementById('select-analyze-apk');
   const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
   const busyBtn = sourceButton || reanalyzeBtn || selectBtn;
+  ui.setBusy(selectBtn, false);
+  ui.setBusy(reanalyzeBtn, false);
   ui.setBusy(busyBtn, true);
   if (selectBtn && selectBtn !== busyBtn) selectBtn.disabled = true;
   if (reanalyzeBtn && reanalyzeBtn !== busyBtn) reanalyzeBtn.disabled = true;
@@ -1079,11 +1084,11 @@ function runAnalyzeApk(apkPath, sourceButton) {
   return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     .then(() => services.analyzeApk(apkPath))
     .then(info => {
+      if (seq !== analyzeApkSeq) return info;
       ui.removeLoading(apkCard);
-      ui.setBusy(busyBtn, false);
-      if (selectBtn) selectBtn.disabled = false;
+      ui.setBusy(selectBtn, false);
+      ui.setBusy(reanalyzeBtn, false);
       if (reanalyzeBtn) {
-        reanalyzeBtn.disabled = false;
         reanalyzeBtn.dataset.apkPath = apkPath;
       }
 
@@ -1098,12 +1103,14 @@ function runAnalyzeApk(apkPath, sourceButton) {
       if (info.iconBase64) {
         const tempImg = new Image();
         tempImg.onload = function () {
+          if (seq !== analyzeApkSeq) return;
           iconImg.src = info.iconBase64;
           iconImg.style.display = 'block';
           iconLoading.style.display = 'none';
           iconPlaceholder.style.display = 'none';
         };
         tempImg.onerror = function () {
+          if (seq !== analyzeApkSeq) return;
           iconImg.style.display = 'none';
           iconLoading.style.display = 'none';
           iconPlaceholder.style.display = 'flex';
@@ -1147,10 +1154,10 @@ function runAnalyzeApk(apkPath, sourceButton) {
       return info;
     })
     .catch(error => {
+      if (seq !== analyzeApkSeq) return;
       ui.removeLoading(apkCard);
-      ui.setBusy(busyBtn, false);
-      if (selectBtn) selectBtn.disabled = false;
-      if (reanalyzeBtn) reanalyzeBtn.disabled = false;
+      ui.setBusy(selectBtn, false);
+      ui.setBusy(reanalyzeBtn, false);
 
       ui.showError(apkCard, '分析失败：' + error, 0);
       console.error('分析 APK 出错:', error);
@@ -1775,7 +1782,9 @@ function saveScreenshotImage() {
 
 // Android 11 及更早且设备上已有 YADB 时，用 YADB 截取防截屏页面，其余用 screencap。
 async function captureScreenshotForDevice() {
-  const sdk = services.getSelectedDeviceSdk();
+  const sdk = typeof services.resolveTargetDeviceSdk === 'function'
+    ? await services.resolveTargetDeviceSdk()
+    : services.getSelectedDeviceSdk();
   if (sdk !== null && sdk <= 30) {
     try {
       const status = await services.checkYadb();

@@ -1,10 +1,9 @@
-const fs = require('fs');
-const fsp = fs.promises;
+const fsp = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
 const AdmZip = require('adm-zip');
 const {parseApkPackage, collectApkAbis, readIconBytes} = require('./apk-manifest.js');
-const {assertAuthorizedPath} = require('./path-guard');
+const {assertAuthorizedPath, isInsideDir} = require('./path-guard');
 const {
   getTempDir,
   extractZipArchive,
@@ -26,7 +25,7 @@ const SIGNATURE_UNSIGNED = 'APK 未签名';
 // 获取 APK 信息
 async function getApkFileInfo(apkPath) {
   try {
-    const fileHashes = await calculateFileHashes(apkPath);
+    const fileSizeInfo = await readFileSizeInfo(apkPath);
 
     let signatureInfo = {};
     try {
@@ -54,51 +53,29 @@ async function getApkFileInfo(apkPath) {
         appName: path.basename(apkPath),
         permissions: [],
         abis: [],
-        ...fileHashes,
+        ...fileSizeInfo,
         ...signatureInfo,
         iconBase64
       };
     }
 
-    return {...parsed, ...fileHashes, ...signatureInfo, iconBase64};
+    return {...parsed, ...fileSizeInfo, ...signatureInfo, iconBase64};
   } catch (error) {
     console.error('获取 APK 信息过程中出错: ', error);
     throw error;
   }
 }
 
-// 流式计算文件哈希，大 APK 按块读取
-async function calculateFileHashes(filePath) {
+async function readFileSizeInfo(filePath) {
   try {
     const fileSizeInBytes = (await fsp.stat(filePath)).size;
-    const md5Hash = crypto.createHash('md5');
-    const sha1Hash = crypto.createHash('sha1');
-    const sha256Hash = crypto.createHash('sha256');
-
-    await new Promise((resolve, reject) => {
-      const stream = fs.createReadStream(filePath);
-      stream.on('data', chunk => {
-        md5Hash.update(chunk);
-        sha1Hash.update(chunk);
-        sha256Hash.update(chunk);
-      });
-      stream.on('error', reject);
-      stream.on('end', resolve);
-    });
-
     return {
-      md5: md5Hash.digest('hex'),
-      sha1: sha1Hash.digest('hex'),
-      sha256: sha256Hash.digest('hex'),
       fileSize: formatFileSize(fileSizeInBytes),
       fileSizeBytes: fileSizeInBytes
     };
   } catch (error) {
-    console.error('计算文件哈希值时出错: ', error);
+    console.error('读取文件大小时出错: ', error);
     return {
-      md5: '计算失败',
-      sha1: '计算失败',
-      sha256: '计算失败',
       fileSize: '未知',
       fileSizeBytes: 0
     };
@@ -187,6 +164,7 @@ function hashesFromDer(der) {
 // 结构是 [8 字节长度][若干 ID-value 对][8 字节长度][16 字节魔数]
 const APK_SIG_BLOCK_MAGIC = Buffer.from('APK Sig Block 42');
 const SIGNATURE_SCHEME_IDS = [0x7109871a, 0xf05368c0, 0x1b93ad61]; // v2, v3, v3.1
+const MAX_SIGNING_BLOCK_BYTES = 16 * 1024 * 1024;
 
 async function findSigningBlockCertificateDer(apkPath) {
   let handle;
@@ -207,7 +185,7 @@ async function findSigningBlockCertificateDer(apkPath) {
     if (!footer.subarray(8, 24).equals(APK_SIG_BLOCK_MAGIC)) return null;
 
     const blockSize = Number(footer.readBigUInt64LE(0));
-    if (blockSize <= 24 || centralDir - blockSize - 8 < 0) return null;
+    if (blockSize <= 24 || blockSize > MAX_SIGNING_BLOCK_BYTES || centralDir - blockSize - 8 < 0) return null;
 
     const blockStart = centralDir - blockSize - 8;
     const block = Buffer.alloc(blockSize + 8);
@@ -346,8 +324,8 @@ async function resolveBaseApkInDir(tempDir, packageType) {
         if (manifest.split_apks && Array.isArray(manifest.split_apks)) {
           const baseApk = manifest.split_apks.find(apk => apk.id === 'base');
           if (baseApk && baseApk.file) {
-            const candidate = path.join(tempDir, baseApk.file);
-            if (await pathExists(candidate)) return candidate;
+            const candidate = path.resolve(tempDir, String(baseApk.file));
+            if (isInsideDir(candidate, tempDir) && await pathExists(candidate)) return candidate;
           }
         }
       }
@@ -381,7 +359,10 @@ async function getArchivePackageInfo(packagePath, packageType) {
     await mergeSplitAbis(tempDir, apkInfo);
 
     const originalPackageSize = (await fsp.stat(packagePath)).size;
-    apkInfo.originalPackageSize = formatFileSize(originalPackageSize);
+    const formattedOriginalSize = formatFileSize(originalPackageSize);
+    apkInfo.fileSize = formattedOriginalSize;
+    apkInfo.fileSizeBytes = originalPackageSize;
+    apkInfo.originalPackageSize = formattedOriginalSize;
     apkInfo.originalPackagePath = packagePath;
     apkInfo.packageType = packageType;
     return apkInfo;

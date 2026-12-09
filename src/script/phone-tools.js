@@ -246,6 +246,11 @@ function screenRecordStatus() {
   return {recording: running, elapsedMs: Date.now() - activeRecording.startedAt};
 }
 
+function didHitRecordTimeLimit(stopRequested, elapsedMs) {
+  if (stopRequested) return false;
+  return Number(elapsedMs) >= (SCREEN_RECORD_TIME_LIMIT_SEC - 5) * 1000;
+}
+
 async function finalizeRecording(session) {
   try {
     if (session.child.exitCode == null && session.child.signalCode == null) {
@@ -272,10 +277,11 @@ async function finalizeRecording(session) {
       throw error;
     }
     lastRecordingPath = localPath;
+    const elapsedMs = Date.now() - session.startedAt;
     return {
       localPath,
-      hitLimit: !session.stopRequested,
-      elapsedMs: Date.now() - session.startedAt
+      hitLimit: didHitRecordTimeLimit(session.stopRequested, elapsedMs),
+      elapsedMs
     };
   } catch (error) {
     if (!error.message || error.message === '未知错误') {
@@ -353,6 +359,7 @@ module.exports = {
   saveScreenshotPng,
   buildScreenRecordArgs,
   explainScreenRecordError,
+  didHitRecordTimeLimit,
   SCREEN_RECORD_BIT_RATE,
   SCREEN_RECORD_TIME_LIMIT_SEC,
   defaultScreenRecordFileName,

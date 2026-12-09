@@ -21,6 +21,7 @@ const {
   getCachedFileList,
   invalidateFileListCache,
   removeRemoteEntry,
+  ensureRemoteDir,
   uploadToPhoneDownload,
   PHONE_DOWNLOAD_DIR
 } = require('../src/script/files');
@@ -225,9 +226,11 @@ describe('device tabs', () => {
     assert.equal(pullDestination('/sdcard/Photos', '/tmp/Photos 副本'), '/tmp/Photos 副本');
   });
 
-  it('refuses to delete the storage root', async () => {
+  it('refuses to delete the storage root or create dirs outside /sdcard', async () => {
     await assert.rejects(() => removeRemoteEntry('device-a', '/sdcard'), /只能删除 \/sdcard 下的条目/);
     await assert.rejects(() => removeRemoteEntry('device-a', '/'), /只能删除 \/sdcard 下的条目/);
+    await assert.rejects(() => ensureRemoteDir('device-a', '/data/local/tmp'), /只能在 \/sdcard 下创建目录/);
+    await assert.rejects(() => ensureRemoteDir('device-a', '/'), /只能在 \/sdcard 下创建目录/);
     await assert.rejects(() => uploadToPhoneDownload([]), /没有可上传的文件/);
     assert.equal(PHONE_DOWNLOAD_DIR, '/sdcard/Download');
   });

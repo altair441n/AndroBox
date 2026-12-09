@@ -249,13 +249,17 @@ async function listRemoteFiles(deviceId, remotePath, options = {}) {
 }
 
 async function ensureRemoteDir(deviceId, remotePath) {
-  const quoted = shellSingleQuote(normalizeRemotePath(remotePath));
+  const listedPath = normalizeRemotePath(remotePath);
+  if (listedPath !== DEFAULT_REMOTE_DIR && !listedPath.startsWith(`${DEFAULT_REMOTE_DIR}/`)) {
+    throw new Error('只能在 /sdcard 下创建目录');
+  }
+  const quoted = shellSingleQuote(listedPath);
   await execAdbOrThrow(
     withDevice(deviceId, ['shell', `mkdir -p ${quoted}`]),
     '创建目录失败',
     {timeout: 10000}
   );
-  invalidateFileListCache(deviceId, remotePath, {shallow: true});
+  invalidateFileListCache(deviceId, listedPath, {shallow: true, parent: true});
 }
 
 async function createRemoteFile(deviceId, remotePath) {

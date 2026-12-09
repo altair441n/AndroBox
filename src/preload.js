@@ -145,6 +145,7 @@ window.services = {
   finishDeviceStartup: device.finishDeviceStartup,
   getSelectedDeviceId: device.getSelectedDeviceId,
   getSelectedDeviceSdk: device.getSelectedDeviceSdk,
+  resolveTargetDeviceSdk: device.resolveTargetDeviceSdk,
   startDeviceMonitor: device.startDeviceMonitor,
   stopDeviceMonitor: device.stopDeviceMonitor,
   getWirelessDeviceList: device.getWirelessDeviceList,

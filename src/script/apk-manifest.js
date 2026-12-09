@@ -53,22 +53,38 @@ function decodeLength16(buffer, offset) {
 }
 
 function parseStringPool(buffer, chunk) {
+  if (!chunk || chunk.offset + 28 > buffer.length) return [];
   const start = chunk.offset;
+  const end = Math.min(start + chunk.size, buffer.length);
   const stringCount = buffer.readUInt32LE(start + 8);
   const flags = buffer.readUInt32LE(start + 16);
   const stringsStart = buffer.readUInt32LE(start + 20);
   const utf8 = (flags & FLAG_UTF8) !== 0;
-  const strings = new Array(stringCount);
+  const maxEntries = Math.floor(Math.max(0, end - (start + 28)) / 4);
+  const count = Math.min(stringCount, maxEntries);
+  const strings = new Array(count);
 
-  for (let i = 0; i < stringCount; i++) {
+  for (let i = 0; i < count; i++) {
     const stringOffset = start + stringsStart + buffer.readUInt32LE(start + 28 + i * 4);
+    if (stringOffset < start || stringOffset >= end) {
+      strings[i] = '';
+      continue;
+    }
     if (utf8) {
       const chars = decodeLength8(buffer, stringOffset);
+      if (chars.offset >= end) {
+        strings[i] = '';
+        continue;
+      }
       const bytes = decodeLength8(buffer, chars.offset);
-      strings[i] = buffer.toString('utf8', bytes.offset, bytes.offset + bytes.length);
+      strings[i] = buffer.toString('utf8', bytes.offset, Math.min(bytes.offset + bytes.length, end));
     } else {
+      if (stringOffset + 2 > end) {
+        strings[i] = '';
+        continue;
+      }
       const chars = decodeLength16(buffer, stringOffset);
-      strings[i] = buffer.toString('utf16le', chars.offset, chars.offset + chars.length * 2);
+      strings[i] = buffer.toString('utf16le', chars.offset, Math.min(chars.offset + chars.length * 2, end));
     }
   }
   return strings;
@@ -150,8 +166,8 @@ function parsePackage(buffer, pkgChunk, globalStrings, values) {
   const packageId = buffer.readUInt32LE(start + 8);
   const typeStringsOffset = buffer.readUInt32LE(start + 8 + 4 + 256);
   const keyStringsOffset = buffer.readUInt32LE(start + 8 + 4 + 256 + 4 + 4);
-  const typePool = parseStringPool(buffer, readChunk(buffer, start + typeStringsOffset));
-  const keyPool = parseStringPool(buffer, readChunk(buffer, start + keyStringsOffset));
+  const typePool = typeStringsOffset ? parseStringPool(buffer, readChunk(buffer, start + typeStringsOffset)) : [];
+  const keyPool = keyStringsOffset ? parseStringPool(buffer, readChunk(buffer, start + keyStringsOffset)) : [];
 
   let offset = start + pkgChunk.headerSize;
   const end = start + pkgChunk.size;

@@ -6,7 +6,8 @@ const {
   buildInstallArgs,
   filterSplitsForDevice,
   splitConfigToken,
-  orderBaseFirst
+  orderBaseFirst,
+  isSafeObbPackageDir
 } = require('../src/script/install');
 
 describe('install helpers', () => {
@@ -52,13 +53,26 @@ describe('install helpers', () => {
     assert.equal(splitConfigToken('/tmp/base.apk'), null);
   });
 
-  it('orders base.apk first', () => {
+  it('orders base.apk first on POSIX and Windows paths', () => {
     const ordered = orderBaseFirst([
       '/a/split_config.arm64_v8a.apk',
       '/a/base.apk',
       '/a/split_config.xxhdpi.apk'
     ]);
     assert.equal(ordered[0], '/a/base.apk');
+
+    const winOrdered = orderBaseFirst([
+      'C:\\temp\\split_config.arm64_v8a.apk',
+      'C:\\temp\\base.apk'
+    ]);
+    assert.equal(winOrdered[0], 'C:\\temp\\base.apk');
+  });
+
+  it('rejects unsafe OBB package directory names', () => {
+    assert.equal(isSafeObbPackageDir('com.example.game_1'), true);
+    assert.equal(isSafeObbPackageDir('..'), false);
+    assert.equal(isSafeObbPackageDir('com.a;rm -rf /sdcard'), false);
+    assert.equal(isSafeObbPackageDir('com.a/b'), false);
   });
 
   it('filters abi/density splits for device profile', () => {

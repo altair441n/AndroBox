@@ -1,7 +1,7 @@
-const {exec} = require('child_process');
+const {spawn} = require('child_process');
 const {
-  getAdbCommand,
-  getAdbExecOptions
+  getAdbPath,
+  getAdbEnv
 } = require('./settings.js');
 const {execAdb} = require('./adb.js');
 
@@ -455,15 +455,44 @@ function getSelectedDeviceSdk() {
   return Number.isInteger(sdk) ? sdk : null;
 }
 
+async function resolveTargetDeviceSdk(explicitId = null) {
+  const deviceId = await resolveTargetDeviceId(explicitId);
+  const matched = deviceState.devices.find(device => device.id === deviceId);
+  if (matched && matched.sdkVersion != null && matched.sdkVersion !== '') {
+    const sdk = Number(matched.sdkVersion);
+    if (Number.isInteger(sdk)) return sdk;
+  }
+  const raw = await fetchDeviceProperty(deviceId, 'ro.build.version.sdk');
+  const sdk = Number(raw);
+  return Number.isInteger(sdk) ? sdk : null;
+}
+
 // 监听设备连接状态变化
 let deviceMonitorProcess = null;
+let deviceMonitorStarting = false;
+let deviceMonitorGeneration = 0;
+let deviceMonitorRetryTimer = null;
 // 记录连续重试次数
 let retryCount = 0;
 // 最大连续重试次数
 const MAX_RETRY_COUNT = 3;
 
+function scheduleDeviceMonitorRetry(generation) {
+  if (generation !== deviceMonitorGeneration) return;
+  if (retryCount >= MAX_RETRY_COUNT) {
+    console.log(`已连续重试 ${retryCount} 次，不再重试`);
+    return;
+  }
+  clearTimeout(deviceMonitorRetryTimer);
+  deviceMonitorRetryTimer = setTimeout(() => {
+    deviceMonitorRetryTimer = null;
+    if (generation !== deviceMonitorGeneration) return;
+    startDeviceMonitor();
+  }, 1000);
+}
+
 function startDeviceMonitor() {
-  if (deviceMonitorProcess) {
+  if (deviceMonitorProcess || deviceMonitorStarting) {
     console.log('设备监听已在运行中，无需重复启动');
     return;
   }
@@ -473,60 +502,91 @@ function startDeviceMonitor() {
     return;
   }
 
-  const adbCommand = getAdbCommand();
+  clearTimeout(deviceMonitorRetryTimer);
+  deviceMonitorRetryTimer = null;
+
+  const generation = ++deviceMonitorGeneration;
+  deviceMonitorStarting = true;
   console.log('启动设备监听...');
 
-  // start-server → devices → track-devices；stdout 变化后 300ms 合并一次 quiet 刷新
+  // start-server → devices → track-devices（长连接不设 timeout，不经 shell）
   Promise.resolve()
     .then(() => execAdb(['start-server'], {timeout: 8000}))
     .then(() => execAdb(['devices'], {timeout: 3000}))
     .then(() => {
-      console.log('ADB 连接测试成功');
-      deviceMonitorProcess = exec(`${adbCommand} track-devices`, getAdbExecOptions());
+      deviceMonitorStarting = false;
+      if (generation !== deviceMonitorGeneration) return;
 
-      deviceMonitorProcess.stdout.on('data', (data) => {
+      console.log('ADB 连接测试成功');
+      const child = spawn(getAdbPath(), ['track-devices'], {
+        env: getAdbEnv(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      });
+      deviceMonitorProcess = child;
+
+      child.stdout.on('data', (data) => {
+        if (generation !== deviceMonitorGeneration) return;
         if (retryCount > 0) {
           console.log('监听成功接收数据，重置重试计数');
           retryCount = 0;
         }
-        console.log('设备状态变化: ', data);
+        console.log('设备状态变化: ', data.toString());
         clearTimeout(deviceMonitorRefreshTimer);
         deviceMonitorRefreshTimer = setTimeout(() => {
+          if (generation !== deviceMonitorGeneration) return;
           refreshDeviceList(null, {quiet: true});
         }, 300);
       });
 
-      deviceMonitorProcess.stderr.on('data', (data) => {
-        console.error('设备监听错误: ', data);
+      child.stderr.on('data', (data) => {
+        console.error('设备监听错误: ', data.toString());
       });
 
-      deviceMonitorProcess.on('close', (code) => {
+      child.on('error', (error) => {
+        console.error('设备监听进程异常: ', error);
+      });
+
+      child.on('close', (code) => {
         console.log(`设备监听进程已结束，退出码 ${code}`);
-        deviceMonitorProcess = null;
+        if (deviceMonitorProcess === child) {
+          deviceMonitorProcess = null;
+        }
+        // stopDeviceMonitor 主动停止时不再重启
+        if (generation !== deviceMonitorGeneration) return;
         retryCount++;
         console.log(`正在重试第 ${retryCount} 次...`);
-        startDeviceMonitor();
+        scheduleDeviceMonitorRetry(generation);
       });
     })
     .catch(error => {
+      deviceMonitorStarting = false;
+      if (generation !== deviceMonitorGeneration) return;
       console.error('启动设备监听失败: ', error);
       deviceMonitorProcess = null;
       retryCount++;
       console.log(`启动失败，正在重试第 ${retryCount} 次...`);
-      setTimeout(() => startDeviceMonitor(), 1000);
+      scheduleDeviceMonitorRetry(generation);
     });
 }
 
 // 停止设备监听
 function stopDeviceMonitor() {
+  deviceMonitorGeneration++;
+  deviceMonitorStarting = false;
   if (deviceMonitorRefreshTimer) {
     clearTimeout(deviceMonitorRefreshTimer);
     deviceMonitorRefreshTimer = null;
   }
+  if (deviceMonitorRetryTimer) {
+    clearTimeout(deviceMonitorRetryTimer);
+    deviceMonitorRetryTimer = null;
+  }
   if (deviceMonitorProcess) {
     console.log('停止设备监听...');
-    deviceMonitorProcess.kill();
+    const proc = deviceMonitorProcess;
     deviceMonitorProcess = null;
+    proc.kill();
     retryCount = 0;
     return true;
   }
@@ -548,6 +608,7 @@ module.exports = {
   getSelectedDeviceId,
   resolveTargetDeviceId,
   getSelectedDeviceSdk,
+  resolveTargetDeviceSdk,
   startDeviceMonitor,
   stopDeviceMonitor,
   getAdbDevices,

@@ -3,12 +3,14 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const fsp = require('fs').promises;
 const os = require('os');
+const AdmZip = require('adm-zip');
 const {
   escapeHtml,
   formatHash,
   isHexDigest,
   pathExists,
   collectApkFiles,
+  extractZipArchive,
   parsePathsFromShellConfig,
   collectPathsFromShellConfigs
 } = require('../src/script/utils');
@@ -79,6 +81,30 @@ describe('utils helpers', () => {
       assert.ok(paths.includes(path.join(fakeHome, 'Android', 'sdk', 'cmdline-tools', 'latest', 'bin')));
     } finally {
       await fsp.rm(fakeHome, {recursive: true, force: true});
+    }
+  });
+
+  it('rejects zip archives with path traversal entries', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'androbox-zipslip-'));
+    try {
+      const archivePath = path.join(dir, 'evil.zip');
+      const outDir = path.join(dir, 'out');
+      const zip = new AdmZip();
+      zip.addFile('safe.txt', Buffer.from('ok'));
+      zip.addFile('xx/xx/evil.txt', Buffer.from('bad'));
+      const raw = zip.toBuffer();
+      const needle = Buffer.from('xx/xx/evil.txt');
+      const evil = Buffer.from('../../evil.txt');
+      let pos = 0;
+      while ((pos = raw.indexOf(needle, pos)) !== -1) {
+        evil.copy(raw, pos);
+        pos += evil.length;
+      }
+      await fsp.writeFile(archivePath, raw);
+
+      await assert.rejects(() => extractZipArchive(archivePath, outDir), /非法路径/);
+    } finally {
+      await fsp.rm(dir, {recursive: true, force: true});
     }
   });
 });

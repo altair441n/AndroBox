@@ -26,6 +26,11 @@ const PHONE_TEXT_MAX_LENGTH = 2000;
 
 const remoteYadbHashCache = new Map();
 const shellUidCache = new Map();
+let tempFileSeq = 0;
+
+function uniqueTempFile(prefix) {
+  return path.join(getTempDir(), `${prefix}-${process.pid}-${Date.now()}-${++tempFileSeq}.bin`);
+}
 
 function yadbExecOptions(extra = {}) {
   return Object.assign({}, getAdbExecOptions({
@@ -254,7 +259,7 @@ async function pushYadb(deviceId) {
     }
     throw error;
   }
-  const filePath = path.join(getTempDir(), `androbox-yadb-push-${process.pid}.bin`);
+  const filePath = uniqueTempFile('androbox-yadb-push');
   try {
     await fsp.writeFile(filePath, buffer);
     await execAdb(
@@ -290,7 +295,7 @@ async function getRemoteYadbHash(deviceId) {
   if (remoteYadbHashCache.has(deviceId)) {
     return remoteYadbHashCache.get(deviceId);
   }
-  const tmp = path.join(getTempDir(), `androbox-yadb-${process.pid}.bin`);
+  const tmp = uniqueTempFile('androbox-yadb');
   try {
     await execAdb(
       withDevice(deviceId, ['pull', YADB_REMOTE_PATH, tmp]),

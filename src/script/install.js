@@ -10,7 +10,7 @@ const {
 } = require('./utils.js');
 const {resolveTargetDeviceId} = require('./device.js');
 const {parseApkPackage} = require('./apk-manifest.js');
-const {assertAuthorizedPath} = require('./path-guard');
+const {assertAuthorizedPath, isInsideDir} = require('./path-guard');
 
 const ABI_SPLIT_TOKENS = ['arm64_v8a', 'armeabi_v7a', 'armeabi', 'x86_64', 'x86'];
 const DENSITY_SPLIT_TOKENS = ['ldpi', 'mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi', 'tvdpi', 'anydpi', 'nodpi'];
@@ -101,8 +101,8 @@ async function getDeviceInstallProfile(deviceId) {
 // APKS 常含全部 ABI/分辨率 split；install-multiple 前按设备 ABI 与密度筛选
 function filterSplitsForDevice(apkFiles, profile) {
   const ranked = apkFiles.slice().sort((a, b) => {
-    const aBase = /(?:^|\/)base\.apk$/i.test(a) ? 0 : 1;
-    const bBase = /(?:^|\/)base\.apk$/i.test(b) ? 0 : 1;
+    const aBase = /(?:^|[\\/])base\.apk$/i.test(a) ? 0 : 1;
+    const bBase = /(?:^|[\\/])base\.apk$/i.test(b) ? 0 : 1;
     return aBase - bBase;
   });
 
@@ -190,8 +190,8 @@ function filterSplitsForDevice(apkFiles, profile) {
 
 function orderBaseFirst(apkFiles) {
   return apkFiles.slice().sort((a, b) => {
-    const aBase = /(?:^|\/)base\.apk$/i.test(a) ? 0 : 1;
-    const bBase = /(?:^|\/)base\.apk$/i.test(b) ? 0 : 1;
+    const aBase = /(?:^|[\\/])base\.apk$/i.test(a) ? 0 : 1;
+    const bBase = /(?:^|[\\/])base\.apk$/i.test(b) ? 0 : 1;
     return aBase - bBase;
   });
 }
@@ -300,6 +300,15 @@ function installApkmFile(deviceId, apkPath, options = ['-r']) {
   return installSplitArchive(deviceId, apkPath, options, 'androbox_apkm');
 }
 
+function isSafeObbPackageDir(name) {
+  const value = String(name || '');
+  return Boolean(value) && value !== '.' && value !== '..' && /^[A-Za-z0-9._-]+$/.test(value);
+}
+
+function shellSingleQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
 async function installXapkFile(deviceId, apkPath, options = ['-r']) {
   const tempDir = await extractArchiveToTemp(apkPath, 'androbox_xapk');
   try {
@@ -313,7 +322,10 @@ async function installXapkFile(deviceId, apkPath, options = ['-r']) {
         if (manifest.split_apks && Array.isArray(manifest.split_apks)) {
           const baseApk = manifest.split_apks.find(apk => apk.id === 'base');
           if (baseApk && baseApk.file) {
-            baseApkFile = path.join(tempDir, baseApk.file);
+            const candidate = path.resolve(tempDir, String(baseApk.file));
+            if (isInsideDir(candidate, tempDir)) {
+              baseApkFile = candidate;
+            }
           }
         }
       }
@@ -334,15 +346,20 @@ async function installXapkFile(deviceId, apkPath, options = ['-r']) {
     if (await pathExists(obbDir)) {
       const packageDirs = await fsp.readdir(obbDir);
       for (const packageDir of packageDirs) {
+        if (!isSafeObbPackageDir(packageDir)) {
+          console.warn('跳过非法 OBB 目录名:', packageDir);
+          continue;
+        }
         const packagePath = path.join(obbDir, packageDir);
         if (!(await fsp.stat(packagePath)).isDirectory()) continue;
         const obbFiles = (await fsp.readdir(packagePath)).filter(file => file.endsWith('.obb'));
-        await runAdb(deviceId, ['shell', 'mkdir', '-p', `/sdcard/Android/obb/${packageDir}`], {timeout: 15000});
+        const remoteObbDir = `/sdcard/Android/obb/${packageDir}`;
+        await runAdb(deviceId, ['shell', `mkdir -p ${shellSingleQuote(remoteObbDir)}`], {timeout: 15000});
         for (const obbFile of obbFiles) {
           const obbFilePath = path.join(packagePath, obbFile);
           const push = await runAdb(
             deviceId,
-            ['push', obbFilePath, `/sdcard/Android/obb/${packageDir}/`],
+            ['push', obbFilePath, `${remoteObbDir}/`],
             {timeout: 300000}
           );
           if (push.error) {
@@ -420,5 +437,6 @@ module.exports = {
   buildInstallArgs,
   filterSplitsForDevice,
   splitConfigToken,
-  orderBaseFirst
+  orderBaseFirst,
+  isSafeObbPackageDir
 };

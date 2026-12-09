@@ -6,6 +6,7 @@ const os = require('os');
 const {
   buildScreenRecordArgs,
   explainScreenRecordError,
+  didHitRecordTimeLimit,
   pickScreenshotSavePath,
   saveScreenshotPng,
   saveScreenRecord,
@@ -30,6 +31,14 @@ describe('screen record command', () => {
     assert.equal(explainScreenRecordError('screenrecord: inaccessible or not found'), '当前系统不支持录屏');
     assert.equal(explainScreenRecordError('Unable to create virtual display'), '当前页面可能开启了防截屏');
     assert.equal(explainScreenRecordError(''), '录屏失败');
+  });
+
+  it('only flags time limit when recording stopped near 3 minutes without user stop', () => {
+    assert.equal(didHitRecordTimeLimit(true, 180000), false);
+    assert.equal(didHitRecordTimeLimit(false, 10000), false);
+    assert.equal(didHitRecordTimeLimit(false, 174999), false);
+    assert.equal(didHitRecordTimeLimit(false, 175000), true);
+    assert.equal(didHitRecordTimeLimit(false, 180500), true);
   });
 
   it('refuses to copy a file that is not the current recording', async () => {

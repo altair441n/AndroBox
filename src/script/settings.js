@@ -9,6 +9,7 @@ const LEGACY_CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
 
 let configCache = null;
 let configLoadPromise = null;
+let configWriteQueue = Promise.resolve();
 
 function pluginDataDir() {
   try {
@@ -94,12 +95,14 @@ async function migrateLegacyConfig(file) {
 
 async function saveConfig(config) {
   configCache = config || {};
-  try {
+  const payload = JSON.stringify(configCache, null, 2);
+  configWriteQueue = configWriteQueue.then(async () => {
     await ensureConfigDir();
-    await fsp.writeFile(configFile(), JSON.stringify(configCache, null, 2), 'utf8');
-  } catch (error) {
+    await fsp.writeFile(configFile(), payload, 'utf8');
+  }).catch(error => {
     console.error('保存配置文件失败:', error);
-  }
+  });
+  await configWriteQueue;
   return configCache;
 }
 
