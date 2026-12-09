@@ -1,5 +1,6 @@
 // 统一悬停提示：图标用 data-tip；正文过长用 data-tip + data-tip-select，且仅在被截断时显示。
 // 可框选提示双击全选，用系统复制快捷键复制。延迟 500ms。
+(function (global) {
 const TIP_DELAY = 500;
 let bound = false;
 let timer = 0;
@@ -150,8 +151,14 @@ function bindAppTips() {
   });
 }
 
-module.exports = {
+const api = {
   bindAppTips,
   refreshTip,
   hideTip
 };
+
+if (global) global.AndroBoxTip = api;
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = api;
+}
+})(typeof window !== 'undefined' ? window : null);

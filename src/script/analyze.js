@@ -9,12 +9,7 @@ const {
   getTempDir,
   extractZipArchive,
   pathExists,
-  collectApkFiles,
-  showLoading,
-  removeLoading,
-  showError,
-  formatHash,
-  setBusy
+  collectApkFiles
 } = require('./utils.js');
 
 // 格式化文件大小
@@ -305,134 +300,12 @@ async function mergeSplitAbis(dir, apkInfo) {
   apkInfo.abis = [...merged];
 }
 
-// 没有 lib/ 目录说明是纯 Java/Kotlin 实现，装到哪种 CPU 上都能跑
-function formatAbis(abis) {
-  if (!abis || abis.length === 0) return '无原生库，兼容所有架构';
-  return abis.join('、');
-}
-
-// 分析 APK 并显示信息的公共函数
-function analyzeApk(apkPath, sourceButton) {
-  let safeApkPath;
-  try {
-    safeApkPath = assertAuthorizedPath('apk-analyze', apkPath, {
-      message: 'APK 路径未经用户选择或不在允许范围内'
-    });
-  } catch (error) {
-    return Promise.reject(error);
-  }
-
-  // 清空本页错误区
-  const apkCard = document.querySelector('#analyze-apk .card');
-  const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
-  previousMessages.forEach(message => message.remove());
-
-  // 收起上一次分析结果
-  document.getElementById('apk-info').style.display = 'none';
-  
-  const selectBtn = document.getElementById('select-analyze-apk');
-  const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
-  const busyBtn = sourceButton || reanalyzeBtn || selectBtn;
-  setBusy(busyBtn, true);
-  if (selectBtn && selectBtn !== busyBtn) selectBtn.disabled = true;
-  if (reanalyzeBtn && reanalyzeBtn !== busyBtn) reanalyzeBtn.disabled = true;
-
-  showLoading(apkCard, '正在分析 APK 文件...');
-
-  // 解析含同步 AdmZip，先让出两帧让转圈画上
-  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    .then(() => getApkInfo(safeApkPath))
-    .then(info => {
-      removeLoading(apkCard);
-      setBusy(busyBtn, false);
-      if (selectBtn) selectBtn.disabled = false;
-      if (reanalyzeBtn) {
-        reanalyzeBtn.disabled = false;
-        reanalyzeBtn.dataset.apkPath = safeApkPath;
-      }
-
-      // 显示 APK 基本信息
-      const iconImg = document.getElementById('apk-icon-img');
-      const iconLoading = document.getElementById('apk-icon-loading');
-      const iconPlaceholder = document.getElementById('apk-icon-placeholder');
-
-      // 显示图标加载状态
-      iconImg.style.display = 'none';
-      iconLoading.style.display = 'block';
-      iconPlaceholder.style.display = 'none';
-
-      if (info.iconBase64) {
-        console.log('获取到 APK 图标，准备显示...');
-        // 预加载图片
-        const tempImg = new Image();
-        tempImg.onload = function () {
-          // 图片加载成功
-          console.log('图标加载成功');
-          iconImg.src = info.iconBase64;
-          iconImg.style.display = 'block';
-          iconLoading.style.display = 'none';
-          iconPlaceholder.style.display = 'none';
-        };
-        tempImg.onerror = function () {
-          // 图片加载失败
-          console.error('图标加载失败');
-          iconImg.style.display = 'none';
-          iconLoading.style.display = 'none';
-          iconPlaceholder.style.display = 'flex';
-        };
-        tempImg.src = info.iconBase64;
-      } else {
-        // 没有图标数据
-        console.log('未获取到 APK 图标数据');
-        iconImg.style.display = 'none';
-        iconLoading.style.display = 'none';
-        iconPlaceholder.style.display = 'flex';
-      }
-
-      document.getElementById('apk-name').textContent = info.appName || '未知';
-      document.getElementById('apk-package').textContent = info.packageName || '未知';
-      document.getElementById('apk-version').textContent = info.versionName || '未知';
-      document.getElementById('apk-version-code').textContent = info.versionCode || '未知';
-      document.getElementById('apk-sdk').textContent = info.sdkVersion || '未知';
-      document.getElementById('apk-target-sdk').textContent = info.targetSdkVersion || '未知';
-      document.getElementById('apk-abis').textContent = formatAbis(info.abis);
-      document.getElementById('apk-size').textContent = info.fileSize || '未知';
-
-      // 显示签名信息
-      document.getElementById('apk-signature-md5').textContent = formatHash(info.signatureMd5) || '未知';
-      document.getElementById('apk-signature-sha1').textContent = formatHash(info.signatureSha1) || '未知';
-      document.getElementById('apk-signature-sha256').textContent = formatHash(info.signatureSha256) || '未知';
-
-      // 显示权限列表
-      const permissionsContainer = document.getElementById('apk-permissions');
-      permissionsContainer.innerHTML = '';
-
-      if (!info.permissions || info.permissions.length === 0) {
-        permissionsContainer.innerHTML = '<div class="alert alert-warning">没有找到权限信息。</div>';
-      } else {
-        info.permissions.forEach(permission => {
-          const permItem = document.createElement('div');
-          permItem.className = 'permission-item';
-          permItem.textContent = permission;
-          permissionsContainer.appendChild(permItem);
-        });
-      }
-
-      // 显示 APK 信息区域
-      document.getElementById('apk-info').style.display = 'block';
-
-      return info;
-    })
-    .catch(error => {
-      removeLoading(apkCard);
-      setBusy(busyBtn, false);
-      if (selectBtn) selectBtn.disabled = false;
-      if (reanalyzeBtn) reanalyzeBtn.disabled = false;
-
-      showError(apkCard, '分析失败：' + error, 0);
-      console.error('分析 APK 出错:', error);
-      throw error;
-    });
+// 分析 APK（仅执行路径校验与包解析，UI 渲染由渲染层负责）
+async function analyzeApk(apkPath) {
+  const safeApkPath = assertAuthorizedPath('apk-analyze', apkPath, {
+    message: 'APK 路径未经用户选择或不在允许范围内'
+  });
+  return getApkInfo(safeApkPath);
 }
 
 async function cleanup(tempDir) {

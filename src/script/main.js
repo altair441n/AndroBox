@@ -1,5 +1,6 @@
-// 全局 services 变量
+// 全局 services / ui 变量
 let services;
+const ui = window.AndroBoxUI;
 
 // 页面加载后初始化功能
 document.addEventListener('DOMContentLoaded', () => {
@@ -11,9 +12,9 @@ async function init() {
   services = window.services;
 
   // 初始化深色模式
-  services.initDarkMode();
+  ui.initDarkMode();
   // 初始化标签页
-  services.initTabs();
+  ui.initTabs();
   // 更新标签页图标
   updateTabIcons();
 
@@ -23,9 +24,7 @@ async function init() {
     console.error('加载 PATH 失败:', error);
   });
 
-  services.setPlaceholdersByPlatform();
-  services.updateYadbStatus = updateYadbStatus;
-  services.refreshWirelessPanel = refreshWirelessPanel;
+  setPlaceholdersByPlatform();
 
   await initPaths();
   initDropZones();
@@ -41,13 +40,14 @@ async function init() {
   watchWirelessTab();
   initPhoneClipboardField();
   initPhoneToolTabs();
-  services.mountFileManager();
+  window.AndroBoxFilesUI.mountFileManager(services);
+  services.onDevicesChanged(renderDeviceState);
 
   // 首帧后：pathReady → 设备监听、ADB 状态、设备列表、YADB
   requestAnimationFrame(() => {
     pathReady.finally(() => {
       services.startDeviceMonitor();
-      services.checkAdbStatus();
+      checkAdbStatus();
       Promise.resolve(services.refreshDeviceList())
         .catch(error => console.error('加载设备列表失败:', error))
         .finally(() => {
@@ -101,8 +101,8 @@ function teardownIconObservers() {
 
 function teardownUiListeners() {
   teardownIconObservers();
-  if (services && typeof services.teardownDarkMode === 'function') {
-    services.teardownDarkMode();
+  if (ui && typeof ui.teardownDarkMode === 'function') {
+    ui.teardownDarkMode();
   }
 }
 
@@ -153,7 +153,201 @@ async function initPaths() {
 }
 
 function escapeHtml(value) {
-  return services.escapeHtml(value);
+  return ui.escapeHtml(value);
+}
+
+function setPlaceholdersByPlatform() {
+  const platform = services.getPlatform();
+  const adbPathInput = document.getElementById('adb-path');
+  if (!adbPathInput) return;
+
+  if (platform === 'win32') {
+    adbPathInput.placeholder = "例如：C:\\Users\\用户名\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
+  } else if (platform === 'darwin') {
+    adbPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/platform-tools/adb";
+  } else {
+    adbPathInput.placeholder = "例如：/home/用户名/Android/sdk/platform-tools/adb";
+  }
+}
+
+async function checkAdbStatus() {
+  const adbStatus = document.getElementById('adb-status');
+  if (!adbStatus) return;
+  ui.showLoading(adbStatus, '正在检查 ADB 环境...');
+
+  const result = await services.checkAdbInPath();
+  ui.removeLoading(adbStatus);
+
+  if (result.installed) {
+    adbStatus.textContent = '';
+    const strong = document.createElement('strong');
+    strong.textContent = 'ADB 已安装！';
+    adbStatus.appendChild(strong);
+    adbStatus.appendChild(document.createTextNode(` 版本：${result.version}`));
+    adbStatus.className = 'alert alert-success';
+  } else {
+    adbStatus.textContent = '';
+    const strong = document.createElement('strong');
+    strong.textContent = 'ADB 未安装或未添加到环境变量！';
+    adbStatus.appendChild(strong);
+    adbStatus.appendChild(document.createTextNode(' 请在设置中配置 ADB 路径。'));
+    adbStatus.className = 'alert alert-danger';
+  }
+}
+
+function updateInstallDeviceBanner(deviceId, deviceName) {
+  const hasDevice = Boolean(deviceId);
+  const currentPanel = document.getElementById('install-current-device');
+  const noDevicePanel = document.getElementById('install-no-device');
+  const idEl = document.getElementById('install-device-id');
+  const nameEl = document.getElementById('install-device-name');
+
+  if (currentPanel) currentPanel.style.display = hasDevice ? 'block' : 'none';
+  if (noDevicePanel) noDevicePanel.style.display = hasDevice ? 'none' : 'block';
+
+  if (idEl) {
+    const nextId = deviceId || '没有可用设备';
+    if (idEl.textContent !== nextId) idEl.textContent = nextId;
+    if (deviceId) {
+      idEl.setAttribute('data-tip', deviceId);
+      idEl.setAttribute('data-tip-select', '');
+    } else {
+      idEl.removeAttribute('data-tip');
+      idEl.removeAttribute('data-tip-select');
+    }
+    idEl.removeAttribute('title');
+  }
+  if (nameEl) {
+    const nextName = deviceName || '没有可用设备';
+    if (nameEl.textContent !== nextName) nameEl.textContent = nextName;
+  }
+}
+
+function renderDeviceState(state) {
+  const deviceList = document.getElementById('device-list');
+  if (!state) return;
+
+  if (state.loading) {
+    if (!state.quiet && deviceList) {
+      ui.showLoading(deviceList, '正在加载设备列表...');
+    }
+    return;
+  }
+
+  if (state.error) {
+    if (!state.quiet && deviceList) {
+      ui.removeLoading(deviceList);
+      deviceList.innerHTML = '<div class="alert alert-danger">获取设备列表失败，请检查 ADB 连接。</div>';
+    }
+    if (state.selectedChanged) updateYadbStatus();
+    return;
+  }
+
+  const devices = Array.isArray(state.devices) ? state.devices : [];
+  const selectedId = state.selectedId || null;
+
+  if (devices.length === 0) {
+    if (deviceList) {
+      if (!state.quiet) ui.removeLoading(deviceList);
+      deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
+    }
+    updateInstallDeviceBanner(null, null);
+    if (state.selectedChanged) updateYadbStatus();
+    window.AndroBoxFilesUI.syncFileDevices();
+    return;
+  }
+
+  const selectedDevice = devices.find(device => device.id === selectedId);
+  const displayName = (selectedDevice && (selectedDevice.deviceName || selectedDevice.model)) || '未知设备';
+
+  if (state.quiet && state.unchanged) {
+    updateInstallDeviceBanner(selectedId, displayName);
+    if (state.selectedChanged) updateYadbStatus();
+    return;
+  }
+
+  let html = '';
+  devices.forEach(device => {
+    const isSelected = device.id === selectedId;
+    const name = device.deviceName || device.model || '未知设备';
+    const safeId = escapeHtml(device.id);
+    const safeName = escapeHtml(name);
+    const safeSdk = escapeHtml(device.sdkVersion || '');
+    const safeAndroid = escapeHtml(device.androidVersion || '未知');
+    const safeSdkLabel = escapeHtml(device.sdkVersion || '未知');
+    const safeDeviceName = escapeHtml(device.deviceName || '未知');
+    const safeModel = escapeHtml(device.model || '未知');
+    const safeManu = escapeHtml(device.manufacturer || '未知');
+    const safeAbi = escapeHtml(device.cpuAbi || '未知');
+    const safeRes = escapeHtml(device.screenResolution || '未知');
+    const safeBatt = escapeHtml(device.batteryLevel || '未知');
+    const kind = escapeHtml(device.connectionKind || 'USB');
+
+    html += `
+      <div class="device-item ${isSelected ? 'selected' : ''}" data-device-id="${safeId}" data-device-name="${safeName}" data-device-sdk="${safeSdk}">
+        <div class="device-info">
+          <div class="device-info-item">
+            <span class="device-info-label">设备 ID · ${kind}</span>
+            <span class="device-info-value" data-tip="${safeId}" data-tip-select>${safeId}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">Android 版本</span>
+            <span class="device-info-value">${safeAndroid}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">SDK 版本</span>
+            <span class="device-info-value">${safeSdkLabel}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">设备名称</span>
+            <span class="device-info-value">${safeDeviceName}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">设备型号</span>
+            <span class="device-info-value">${safeModel}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">制造商</span>
+            <span class="device-info-value">${safeManu}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">CPU 架构</span>
+            <span class="device-info-value">${safeAbi}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">屏幕分辨率</span>
+            <span class="device-info-value">${safeRes}</span>
+          </div>
+          <div class="device-info-item">
+            <span class="device-info-label">电池电量</span>
+            <span class="device-info-value">${safeBatt}</span>
+          </div>
+        </div>
+        <div class="device-select" data-selected="${isSelected}">
+          <img src="res/img/${isSelected ? 'ic_selected' : 'ic_unselected'}.png" alt="选择设备" />
+        </div>
+      </div>
+    `;
+  });
+
+  if (deviceList) {
+    if (!state.quiet) ui.removeLoading(deviceList);
+    deviceList.innerHTML = html;
+
+    deviceList.querySelectorAll('.device-select').forEach(selectBtn => {
+      selectBtn.addEventListener('click', function () {
+        const selected = this.getAttribute('data-selected') === 'true';
+        if (selected) return;
+        const deviceItem = this.closest('.device-item');
+        const deviceId = deviceItem && deviceItem.getAttribute('data-device-id');
+        if (deviceId) services.selectDevice(deviceId);
+      });
+    });
+  }
+
+  updateInstallDeviceBanner(selectedId, displayName);
+  window.AndroBoxFilesUI.syncFileDevices();
+  if (state.selectedChanged) updateYadbStatus();
 }
 
 let yadbStatusSeq = 0;
@@ -334,11 +528,11 @@ function initPairModal() {
           pairModalContext.serial
         );
         closePairModal();
-        services.showToast(`已连接 ${result.endpoint}`);
+        ui.showToast(`已连接 ${result.endpoint}`);
         services.refreshDeviceList(result.endpoint);
         refreshWirelessPanel({discover: true});
       } catch (error) {
-        services.showToast(`配对失败：${error.details || error.message}`);
+        ui.showToast(`配对失败：${error.details || error.message}`);
       }
     });
   });
@@ -367,7 +561,7 @@ function copyYadbRepoLink() {
     }
     area.remove();
   }
-  services.showToast(copied ? '已复制' : '复制失败');
+  ui.showToast(copied ? '已复制' : '复制失败');
 }
 
 function fillYadbDownloadVersion() {
@@ -471,9 +665,9 @@ function initDeleteModal() {
       try {
         await deleteWirelessDevice(context);
         closeDeleteModal();
-        services.showToast('已删除');
+        ui.showToast('已删除');
       } catch (error) {
-        services.showToast(`删除失败：${error.details || error.message}`);
+        ui.showToast(`删除失败：${error.details || error.message}`);
       } finally {
         await refreshWirelessPanel({discover: true});
       }
@@ -574,13 +768,13 @@ function ensureWirelessListDelegation() {
             serial: item.dataset.serial || null,
             name: item.querySelector('strong') && item.querySelector('strong').textContent
           });
-          services.showToast(`已连接 ${endpoint}`);
+          ui.showToast(`已连接 ${endpoint}`);
           services.refreshDeviceList(endpoint);
         } catch (error) {
           if (needsPairingDialog(error, item.dataset.mode)) {
             openPairModal(pairContextFromItem(item));
           } else {
-            services.showToast(`连接失败：${error.details || error.message}`);
+            ui.showToast(`连接失败：${error.details || error.message}`);
           }
         } finally {
           refreshWirelessPanel({discover: true});
@@ -598,10 +792,10 @@ function ensureWirelessListDelegation() {
             serial: item.dataset.serial || '',
             mode: item.dataset.mode || ''
           });
-          services.showToast('已断开');
+          ui.showToast('已断开');
           services.refreshDeviceList();
         } catch (error) {
-          services.showToast(`断开失败：${error.details || error.message}`);
+          ui.showToast(`断开失败：${error.details || error.message}`);
         } finally {
           refreshWirelessPanel({discover: true});
         }
@@ -630,24 +824,21 @@ function initButtonBlur() {
 }
 
 function runBusy(button, task) {
-  return services.runBusy(button, task);
+  return ui.runBusy(button, task);
 }
 
 function bindExecutablePicker(buttonId, inputId, title) {
   document.getElementById(buttonId).addEventListener('click', () => {
     const input = document.getElementById(inputId);
-    // Windows 上可执行文件带 .exe，其余平台没有后缀，只能放开全部类型
-    const filters = services.getPlatform() === 'win32'
-      ? [{name: '可执行文件', extensions: ['exe']}, {name: '全部文件', extensions: ['*']}]
-      : [{name: '全部文件', extensions: ['*']}];
-    const result = utools.showOpenDialog({
-      title,
-      defaultPath: input.value || undefined,
-      filters,
-      properties: ['openFile', 'showHiddenFiles']
-    });
-    if (result && result[0]) {
-      input.value = result[0];
+    let picked;
+    try {
+      picked = services.pickExecutableFile(title, input.value || undefined);
+    } catch (error) {
+      ui.showToast(error.message || '当前环境无法选择文件');
+      return;
+    }
+    if (picked) {
+      input.value = picked;
       if (inputId === 'adb-path') persistAdbPath();
     }
   });
@@ -667,20 +858,20 @@ function persistAdbPath() {
     await services.saveConfig(config);
     if (typeof services.stopDeviceMonitor === 'function') services.stopDeviceMonitor();
     if (typeof services.startDeviceMonitor === 'function') services.startDeviceMonitor();
-    await services.checkAdbStatus();
+    await checkAdbStatus();
     if (typeof services.refreshDeviceList === 'function') {
       await services.refreshDeviceList();
     }
   }).catch(error => {
     console.error('保存 ADB 路径失败:', error);
-    services.showToast('保存 ADB 路径失败');
+    ui.showToast('保存 ADB 路径失败');
   });
 }
 
 function refreshWirelessPanel(options = {}) {
   ensureWirelessListDelegation();
   return refreshWirelessDeviceList(options).catch(error => {
-    services.showToast(`刷新失败：${error.details || error.message}`);
+    ui.showToast(`刷新失败：${error.details || error.message}`);
   });
 }
 
@@ -780,11 +971,11 @@ async function openSavedPath(pathButton) {
   }
   if (!exists) {
     resetSaveOffer(pathButton);
-    services.showToast('文件不存在');
+    ui.showToast('文件不存在');
     return;
   }
   if (typeof utools === 'undefined' || typeof utools.shellShowItemInFolder !== 'function') {
-    services.showToast('当前环境无法打开文件位置');
+    ui.showToast('当前环境无法打开文件位置');
     return;
   }
   utools.shellShowItemInFolder(filePath);
@@ -804,16 +995,220 @@ function markCopiedButton(button) {
   button.classList.add('btn-success');
 }
 
-// 初始化文件拖放功能
-function initDropZones() {
-  services.initDropZone('install-drop-zone', (apkPath) => {
-    prepareSelectedApk('install', apkPath);
-    services.installApk(apkPath, document.getElementById('reinstall-apk-btn') || document.getElementById('select-install-apk'));
+function getSelectedInstallOptions() {
+  const options = ['-r'];
+  const optionCheckboxes = document.querySelectorAll('#install-apk .install-options input[type="checkbox"]:checked');
+  optionCheckboxes.forEach(checkbox => {
+    options.push(checkbox.value);
+  });
+  return options;
+}
+
+function markPairBusy(sourceButton, otherButton, busy) {
+  ui.setBusy(sourceButton, busy);
+  if (otherButton && otherButton !== sourceButton) otherButton.disabled = busy;
+}
+
+function runInstallApk(filePath, sourceButton) {
+  const apkCard = document.querySelector('#install-apk .card');
+  const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+  previousMessages.forEach(message => message.remove());
+
+  document.getElementById('install-output').style.display = 'none';
+
+  const selectBtn = document.getElementById('select-install-apk');
+  const reinstallBtn = document.getElementById('reinstall-apk-btn');
+  const busyBtn = sourceButton || reinstallBtn || selectBtn;
+  markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, true);
+
+  ui.showLoading(apkCard, '正在安装 APK...');
+
+  const installOptions = getSelectedInstallOptions();
+
+  return services.installApk(filePath, installOptions)
+    .then(result => {
+      ui.removeLoading(apkCard);
+      markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
+      if (reinstallBtn) reinstallBtn.dataset.apkPath = filePath;
+
+      if (String(result || '').includes('Success') || String(result || '').includes('成功')) {
+        const successDiv = document.createElement('div');
+        successDiv.className = 'alert alert-success';
+        const strong = document.createElement('strong');
+        strong.textContent = '成功：';
+        successDiv.appendChild(strong);
+        successDiv.appendChild(document.createTextNode('APK 安装成功'));
+        apkCard.appendChild(successDiv);
+      } else {
+        ui.showError(apkCard, '安装可能失败，请检查设备连接状态', 0);
+      }
+
+      return result;
+    })
+    .catch(error => {
+      ui.removeLoading(apkCard);
+      markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
+
+      ui.showError(apkCard, error.toString(), 0);
+      console.error('安装 APK 出错:', error);
+      throw error;
+    });
+}
+
+// 没有 lib/ 目录说明是纯 Java/Kotlin 实现，装到哪种 CPU 上都能跑
+function formatAbis(abis) {
+  if (!abis || abis.length === 0) return '无原生库，兼容所有架构';
+  return abis.join('、');
+}
+
+function runAnalyzeApk(apkPath, sourceButton) {
+  const apkCard = document.querySelector('#analyze-apk .card');
+  const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
+  previousMessages.forEach(message => message.remove());
+
+  document.getElementById('apk-info').style.display = 'none';
+
+  const selectBtn = document.getElementById('select-analyze-apk');
+  const reanalyzeBtn = document.getElementById('reanalyze-apk-btn');
+  const busyBtn = sourceButton || reanalyzeBtn || selectBtn;
+  ui.setBusy(busyBtn, true);
+  if (selectBtn && selectBtn !== busyBtn) selectBtn.disabled = true;
+  if (reanalyzeBtn && reanalyzeBtn !== busyBtn) reanalyzeBtn.disabled = true;
+
+  ui.showLoading(apkCard, '正在分析 APK 文件...');
+
+  // 解析含同步 AdmZip，先让出两帧让转圈画上
+  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    .then(() => services.analyzeApk(apkPath))
+    .then(info => {
+      ui.removeLoading(apkCard);
+      ui.setBusy(busyBtn, false);
+      if (selectBtn) selectBtn.disabled = false;
+      if (reanalyzeBtn) {
+        reanalyzeBtn.disabled = false;
+        reanalyzeBtn.dataset.apkPath = apkPath;
+      }
+
+      const iconImg = document.getElementById('apk-icon-img');
+      const iconLoading = document.getElementById('apk-icon-loading');
+      const iconPlaceholder = document.getElementById('apk-icon-placeholder');
+
+      iconImg.style.display = 'none';
+      iconLoading.style.display = 'block';
+      iconPlaceholder.style.display = 'none';
+
+      if (info.iconBase64) {
+        const tempImg = new Image();
+        tempImg.onload = function () {
+          iconImg.src = info.iconBase64;
+          iconImg.style.display = 'block';
+          iconLoading.style.display = 'none';
+          iconPlaceholder.style.display = 'none';
+        };
+        tempImg.onerror = function () {
+          iconImg.style.display = 'none';
+          iconLoading.style.display = 'none';
+          iconPlaceholder.style.display = 'flex';
+        };
+        tempImg.src = info.iconBase64;
+      } else {
+        iconImg.style.display = 'none';
+        iconLoading.style.display = 'none';
+        iconPlaceholder.style.display = 'flex';
+      }
+
+      document.getElementById('apk-name').textContent = info.appName || '未知';
+      document.getElementById('apk-package').textContent = info.packageName || '未知';
+      document.getElementById('apk-version').textContent = info.versionName || '未知';
+      document.getElementById('apk-version-code').textContent = info.versionCode || '未知';
+      document.getElementById('apk-sdk').textContent = info.sdkVersion || '未知';
+      document.getElementById('apk-target-sdk').textContent = info.targetSdkVersion || '未知';
+      document.getElementById('apk-abis').textContent = formatAbis(info.abis);
+      document.getElementById('apk-size').textContent = info.fileSize || '未知';
+
+      document.getElementById('apk-signature-md5').textContent = ui.formatHash(info.signatureMd5) || '未知';
+      document.getElementById('apk-signature-sha1').textContent = ui.formatHash(info.signatureSha1) || '未知';
+      document.getElementById('apk-signature-sha256').textContent = ui.formatHash(info.signatureSha256) || '未知';
+
+      const permissionsContainer = document.getElementById('apk-permissions');
+      permissionsContainer.innerHTML = '';
+
+      if (!info.permissions || info.permissions.length === 0) {
+        permissionsContainer.innerHTML = '<div class="alert alert-warning">没有找到权限信息。</div>';
+      } else {
+        info.permissions.forEach(permission => {
+          const permItem = document.createElement('div');
+          permItem.className = 'permission-item';
+          permItem.textContent = permission;
+          permissionsContainer.appendChild(permItem);
+        });
+      }
+
+      document.getElementById('apk-info').style.display = 'block';
+
+      return info;
+    })
+    .catch(error => {
+      ui.removeLoading(apkCard);
+      ui.setBusy(busyBtn, false);
+      if (selectBtn) selectBtn.disabled = false;
+      if (reanalyzeBtn) reanalyzeBtn.disabled = false;
+
+      ui.showError(apkCard, '分析失败：' + error, 0);
+      console.error('分析 APK 出错:', error);
+      throw error;
+    });
+}
+
+function bindDropZone(dropZoneId, purpose, callback) {
+  const dropZone = document.getElementById(dropZoneId);
+  if (!dropZone) return;
+
+  dropZone.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.add('drop-zone-hover');
   });
 
-  services.initDropZone('analyze-drop-zone', (apkPath) => {
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.add('drop-zone-hover');
+  });
+
+  dropZone.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.remove('drop-zone-hover');
+  });
+
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZone.classList.remove('drop-zone-hover');
+    if (!e.isTrusted) return;
+
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || !files.length) return;
+    try {
+      const apkPath = services.resolveDroppedApkFile(purpose, files[0]);
+      if (apkPath) callback(apkPath);
+    } catch (error) {
+      ui.showToast(error.message || '仅支持 .apk、.apks、.apkm 和 .xapk 文件类型');
+    }
+  });
+}
+
+// 初始化文件拖放功能
+function initDropZones() {
+  bindDropZone('install-drop-zone', 'install', (apkPath) => {
+    prepareSelectedApk('install', apkPath);
+    runInstallApk(apkPath, document.getElementById('reinstall-apk-btn') || document.getElementById('select-install-apk'));
+  });
+
+  bindDropZone('analyze-drop-zone', 'analyze', (apkPath) => {
     prepareSelectedApk('analyze', apkPath);
-    services.analyzeApk(apkPath, document.getElementById('reanalyze-apk-btn') || document.getElementById('select-analyze-apk'));
+    runAnalyzeApk(apkPath, document.getElementById('reanalyze-apk-btn') || document.getElementById('select-analyze-apk'));
   });
 }
 
@@ -910,7 +1305,7 @@ function initPhoneToolTabs() {
 }
 
 function enterFeature(tabId, action) {
-  services.switchToTab(tabId);
+  ui.switchToTab(tabId);
   updateTabIcons();
   return typeof action === 'function' ? action() : action;
 }
@@ -918,12 +1313,12 @@ function enterFeature(tabId, action) {
 function enterInstallApk(apkPath) {
   prepareSelectedApk('install', apkPath);
   return enterFeature('install-apk', () =>
-    services.installApk(apkPath, document.getElementById('select-install-apk'))
+    runInstallApk(apkPath, document.getElementById('select-install-apk'))
   );
 }
 
 function enterPhoneTools(action, phoneTab) {
-  services.switchToTab('phone-tools');
+  ui.switchToTab('phone-tools');
   if (phoneTab) switchPhoneToolTab(phoneTab);
   updateTabIcons();
   return typeof action === 'function' ? action() : action;
@@ -968,7 +1363,7 @@ function enterQuietly(action, doneMessage) {
       closePluginWindow();
     })
     .catch(error => {
-      services.showToast(error.details || error.message || '操作失败');
+      ui.showToast(error.details || error.message || '操作失败');
       showPluginWindow();
       pluginVisible = true;
       resumeRecordingAfterEnter();
@@ -986,13 +1381,13 @@ function bindEvents() {
     try {
       apkPath = services.pickApkFile('install');
     } catch (error) {
-      services.showToast(error.message || '当前环境无法选择文件');
+      ui.showToast(error.message || '当前环境无法选择文件');
       return;
     }
 
     if (apkPath) {
       prepareSelectedApk('install', apkPath);
-      services.installApk(apkPath, document.getElementById('select-install-apk'));
+      runInstallApk(apkPath, document.getElementById('select-install-apk'));
     }
   });
 
@@ -1000,7 +1395,7 @@ function bindEvents() {
   document.getElementById('reinstall-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.installApk(apkPath, this);
+    runInstallApk(apkPath, this);
   });
 
   // 处理分析 APK 文件选择
@@ -1009,13 +1404,13 @@ function bindEvents() {
     try {
       apkPath = services.pickApkFile('analyze');
     } catch (error) {
-      services.showToast(error.message || '当前环境无法选择文件');
+      ui.showToast(error.message || '当前环境无法选择文件');
       return;
     }
 
     if (apkPath) {
       prepareSelectedApk('analyze', apkPath);
-      services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'));
+      runAnalyzeApk(apkPath, document.getElementById('select-analyze-apk'));
     }
   });
 
@@ -1023,7 +1418,7 @@ function bindEvents() {
   document.getElementById('reanalyze-apk-btn').addEventListener('click', function () {
     const apkPath = this.dataset.apkPath;
     if (!apkPath) return;
-    services.analyzeApk(apkPath, this);
+    runAnalyzeApk(apkPath, this);
   });
 
   document.getElementById('send-to-phone').addEventListener('click', function () {
@@ -1081,11 +1476,11 @@ function bindEvents() {
     runBusy(this, async () => {
       try {
         const result = await services.enableAdbWifi();
-        services.showToast(`已连接 ${result.endpoint}`);
+        ui.showToast(`已连接 ${result.endpoint}`);
         services.refreshDeviceList(result.endpoint);
         refreshWirelessPanel({discover: true});
       } catch (error) {
-        services.showToast(`连接失败：${error.details || error.message}`);
+        ui.showToast(`连接失败：${error.details || error.message}`);
       }
     });
   });
@@ -1103,10 +1498,10 @@ function bindEvents() {
       return runBusy(button, async () => {
         try {
           await services.pushYadb();
-          services.showToast(`${action}成功`);
+          ui.showToast(`${action}成功`);
         } catch (error) {
           const message = error.details || error.message || '';
-          services.showToast(message === '文件已校验，请先连接一个设备'
+          ui.showToast(message === '文件已校验，请先连接一个设备'
             ? message
             : `${action}失败：${message}`);
         }
@@ -1118,9 +1513,9 @@ function bindEvents() {
     runBusy(this, async () => {
       try {
         await services.removeYadb();
-        services.showToast('已卸载');
+        ui.showToast('已卸载');
       } catch (error) {
-        services.showToast(`卸载失败：${error.details || error.message}`);
+        ui.showToast(`卸载失败：${error.details || error.message}`);
       }
     }).then(() => updateYadbStatus());
   });
@@ -1131,7 +1526,7 @@ function bindEvents() {
       await services.refreshDeviceList();
       await refreshWirelessPanel({discover: true});
       await updateYadbStatus();
-      services.showToast('设备列表已刷新');
+      ui.showToast('设备列表已刷新');
     });
   });
 
@@ -1146,17 +1541,17 @@ function bindEvents() {
       services.startDeviceMonitor();
     }
     // 重新进入时补回可能在 onPluginOut 拆掉的监听
-    services.initDarkMode();
+    ui.initDarkMode();
     initIconObservers();
     if (isWirelessTabActive()) startWirelessPolling();
-    services.applyDarkMode();
+    ui.applyDarkMode();
     if (code === 'install_apk' && type === 'files' && payload && payload[0] && payload[0].path) {
       enterInstallApk(payload[0].path);
     } else if (code === 'analyze_apk' && type === 'files' && payload && payload[0] && payload[0].path) {
       const apkPath = payload[0].path;
       prepareSelectedApk('analyze', apkPath);
       enterFeature('analyze-apk', () =>
-        services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'))
+        runAnalyzeApk(apkPath, document.getElementById('select-analyze-apk'))
       );
     } else if (code === 'send_to_phone' && type === 'over') {
       enterPhoneTextQuietly(() => runSendToPhone(payload), '已发送');
@@ -1185,12 +1580,12 @@ function readPhoneClipboardInput(text) {
   const maxLength = services.PHONE_TEXT_MAX_LENGTH || 2000;
   const value = text != null ? String(text) : (input ? input.value : '');
   if (!value.trim()) {
-    services.showToast('请输入要发送的文字');
+    ui.showToast('请输入要发送的文字');
     if (input) input.focus();
     return null;
   }
   if (value.length > maxLength) {
-    services.showToast(`文字不能超过 ${maxLength} 字`);
+    ui.showToast(`文字不能超过 ${maxLength} 字`);
     if (input) input.focus();
     return null;
   }
@@ -1208,13 +1603,20 @@ function runSendToPhone(text) {
   if (!packed) return Promise.resolve(false);
   const {input, value} = packed;
   return runBusy(button, async () => {
-    const ok = await services.writeToClipboard(value);
-    if (ok && input) {
-      input.value = '';
-      fitClipboardField(input);
-      syncClearPhoneClipboardButton();
+    try {
+      await services.writeToClipboard(value);
+      ui.showToast('已发送到手机');
+      if (input) {
+        input.value = '';
+        fitClipboardField(input);
+        syncClearPhoneClipboardButton();
+      }
+      return true;
+    } catch (error) {
+      ui.showToast(`发送失败：${error.details || error.message}`);
+      console.error('writeToClipboard error:', error);
+      return false;
     }
-    return ok;
   });
 }
 
@@ -1224,13 +1626,20 @@ function runSendAndPaste(text) {
   if (!packed) return Promise.resolve(false);
   const {input, value} = packed;
   return runBusy(button, async () => {
-    const ok = await services.sendAndPaste(value);
-    if (ok && input) {
-      input.value = '';
-      fitClipboardField(input);
-      syncClearPhoneClipboardButton();
+    try {
+      await services.sendAndPaste(value);
+      ui.showToast('已输入到手机');
+      if (input) {
+        input.value = '';
+        fitClipboardField(input);
+        syncClearPhoneClipboardButton();
+      }
+      return true;
+    } catch (error) {
+      ui.showToast(`发送失败：${error.details || error.message}`);
+      console.error('sendAndPaste error:', error);
+      return false;
     }
-    return ok;
   });
 }
 
@@ -1264,11 +1673,11 @@ function copyPhoneClipboardText() {
   const result = document.getElementById('phone-clipboard-result');
   const text = result ? result.value : '';
   if (!text) {
-    services.showToast('没有可复制的文字');
+    ui.showToast('没有可复制的文字');
     return false;
   }
   if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(text) === false) {
-    services.showToast('复制失败');
+    ui.showToast('复制失败');
     return false;
   }
   markCopiedButton(document.getElementById('copy-phone-clipboard'));
@@ -1278,13 +1687,21 @@ function copyPhoneClipboardText() {
 function runCopyFromPhone() {
   const button = document.getElementById('phone-clipboard');
   return runBusy(button, async () => {
-    const content = await services.readFromClipboard();
-    if (!content) {
+    try {
+      const content = await services.readFromClipboard();
+      if (!content) {
+        ui.showToast('手机剪贴板为空或无法读取');
+        resetPhoneClipboardPreview();
+        return false;
+      }
+      showPhoneClipboardContent(content);
+      return true;
+    } catch (error) {
+      ui.showToast(`读取失败：${error.details || error.message}`);
+      console.error('readFromClipboard error:', error);
       resetPhoneClipboardPreview();
       return false;
     }
-    showPhoneClipboardContent(content);
-    return true;
   });
 }
 
@@ -1321,7 +1738,7 @@ function captureScreenshot(button, task) {
     try {
       showScreenshotPreview(await task());
     } catch (error) {
-      services.showToast(`截图失败：${error.details || error.message}`);
+      ui.showToast(`截图失败：${error.details || error.message}`);
     }
   });
 }
@@ -1330,7 +1747,7 @@ function copyScreenshotImage() {
   if (!currentScreenshotBase64) return;
   const dataUrl = `data:image/png;base64,${currentScreenshotBase64}`;
   if (typeof utools === 'undefined' || typeof utools.copyImage !== 'function' || utools.copyImage(dataUrl) === false) {
-    services.showToast('复制图片失败');
+    ui.showToast('复制图片失败');
     return;
   }
   markCopiedButton(document.getElementById('screenshot-copy'));
@@ -1343,7 +1760,7 @@ function saveScreenshotImage() {
   try {
     savePath = services.pickScreenshotSavePath();
   } catch (error) {
-    services.showToast(error.message || '当前环境无法选择保存位置');
+    ui.showToast(error.message || '当前环境无法选择保存位置');
     return;
   }
   if (!savePath) return;
@@ -1351,9 +1768,9 @@ function saveScreenshotImage() {
     try {
       const localPath = String(await services.saveScreenshotPng(currentScreenshotBase64, savePath));
       showSavedPath(document.getElementById('screenshot-save'), localPath);
-      services.showToast('截图已保存');
+      ui.showToast('截图已保存');
     } catch (error) {
-      services.showToast(`保存失败：${error.details || error.message}`);
+      ui.showToast(`保存失败：${error.details || error.message}`);
     }
   });
 }
@@ -1479,7 +1896,7 @@ function showRecordPreview(localPath) {
     };
     video.src = recordPreviewUrl;
   }).catch(error => {
-    services.showToast(error.details || error.message || '无法预览录屏');
+    ui.showToast(error.details || error.message || '无法预览录屏');
   });
 }
 
@@ -1489,7 +1906,7 @@ function showRecordingReady(result) {
   setRecordTime('');
   resetSaveOffer(document.getElementById('screen-record-save'));
   showRecordPreview(result.localPath);
-  if (result.hitLimit && pluginVisible) services.showToast('已达到 3 分钟上限');
+  if (result.hitLimit && pluginVisible) ui.showToast('已达到 3 分钟上限');
 }
 
 function completeRecording(stopRequested) {
@@ -1500,7 +1917,7 @@ function completeRecording(stopRequested) {
     }).catch(error => {
       setRecordButton(false);
       setRecordTime('');
-      services.showToast(`录屏失败：${error.details || error.message}`);
+      ui.showToast(`录屏失败：${error.details || error.message}`);
       return null;
     }).finally(() => {
       recordCompleting = null;
@@ -1518,7 +1935,7 @@ function offerScreenRecordSave(result) {
   const deferred = pendingRecordResult != null;
   pendingRecordResult = null;
   recordOffered = true;
-  if (deferred && result.hitLimit) services.showToast('已达到 3 分钟上限');
+  if (deferred && result.hitLimit) ui.showToast('已达到 3 分钟上限');
   saveScreenRecordFile();
 }
 
@@ -1550,7 +1967,7 @@ function saveScreenRecordFile() {
   try {
     savePath = services.pickScreenRecordSavePath();
   } catch (error) {
-    services.showToast(error.message || '当前环境无法选择保存位置');
+    ui.showToast(error.message || '当前环境无法选择保存位置');
     return;
   }
   if (!savePath) return;
@@ -1559,9 +1976,9 @@ function saveScreenRecordFile() {
     try {
       const localPath = String(await services.saveScreenRecord(recordReadyPath, savePath));
       showSavedPath(document.getElementById('screen-record-save'), localPath);
-      services.showToast('录屏已保存');
+      ui.showToast('录屏已保存');
     } catch (error) {
-      services.showToast(`保存失败：${error.details || error.message}`);
+      ui.showToast(`保存失败：${error.details || error.message}`);
     }
   });
 }
@@ -1588,7 +2005,7 @@ function toggleScreenRecord() {
       return true;
     } catch (error) {
       setRecordButton(false);
-      services.showToast(`录屏失败：${error.details || error.message}`);
+      ui.showToast(`录屏失败：${error.details || error.message}`);
       return false;
     }
   }).then(started => {

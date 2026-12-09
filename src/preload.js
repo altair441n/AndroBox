@@ -1,4 +1,4 @@
-// 导入模块
+// 导入模块（纯 Node / ADB / 文件与宿主桥接，不操作 DOM）
 const path = require('path');
 const install = require('./script/install');
 const analyze = require('./script/analyze');
@@ -12,13 +12,30 @@ const pathGuard = require('./script/path-guard');
 
 const APK_EXTENSIONS = new Set(['.apk', '.apks', '.apkm', '.xapk']);
 
+function apkScopeFor(purpose) {
+  if (purpose === 'install') return 'apk-install';
+  if (purpose === 'analyze') return 'apk-analyze';
+  throw new Error('无效的文件用途');
+}
+
+function pickExecutableFile(title, defaultPath) {
+  if (typeof utools === 'undefined' || typeof utools.showOpenDialog !== 'function') {
+    throw new Error('当前环境无法选择文件');
+  }
+  const filters = utils.getPlatform() === 'win32'
+    ? [{name: '可执行文件', extensions: ['exe']}, {name: '全部文件', extensions: ['*']}]
+    : [{name: '全部文件', extensions: ['*']}];
+  const result = utools.showOpenDialog({
+    title: title || '选择可执行文件',
+    defaultPath: defaultPath || undefined,
+    filters,
+    properties: ['openFile', 'showHiddenFiles']
+  });
+  return result && result[0] ? String(result[0]).trim() : null;
+}
+
 function pickApkFile(purpose) {
-  const scope = purpose === 'install'
-    ? 'apk-install'
-    : purpose === 'analyze'
-      ? 'apk-analyze'
-      : null;
-  if (!scope) throw new Error('无效的文件用途');
+  const scope = apkScopeFor(purpose);
   if (typeof utools === 'undefined' || typeof utools.showOpenDialog !== 'function') {
     throw new Error('当前环境无法选择文件');
   }
@@ -33,6 +50,39 @@ function pickApkFile(purpose) {
     throw new Error('仅支持 .apk、.apks、.apkm 和 .xapk 文件类型');
   }
   return pathGuard.authorizePath(scope, picked);
+}
+
+function extractDroppedFilePath(file) {
+  if (!file || typeof file !== 'object') return '';
+  if (typeof utools !== 'undefined' && typeof utools.getPathForFile === 'function') {
+    try {
+      const resolved = String(utools.getPathForFile(file) || '').trim();
+      if (resolved) return resolved;
+    } catch (error) {}
+  }
+  try {
+    const electron = require('electron');
+    if (electron && electron.webUtils && typeof electron.webUtils.getPathForFile === 'function') {
+      const resolved = String(electron.webUtils.getPathForFile(file) || '').trim();
+      if (resolved) return resolved;
+    }
+  } catch (error) {}
+  if (typeof file.path === 'string') return file.path.trim();
+  return '';
+}
+
+function resolveDroppedApkFile(purpose, file) {
+  const scope = apkScopeFor(purpose);
+  const tag = Object.prototype.toString.call(file);
+  if (tag !== '[object File]') {
+    throw new Error('无效的拖放文件');
+  }
+  const filePath = extractDroppedFilePath(file);
+  if (!filePath) throw new Error('无法读取拖放文件路径');
+  if (!APK_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+    throw new Error('仅支持 .apk、.apks、.apkm 和 .xapk 文件类型');
+  }
+  return pathGuard.authorizePath(scope, filePath);
 }
 
 function authorizePluginEnterPayload(action) {
@@ -70,32 +120,27 @@ async function guardedPathExists(filePath) {
   return utils.pathExists(pathGuard.normalizeLocalPath(filePath));
 }
 
-// 在 uTools 环境中，直接将 API 附加到 window 对象
+// 在 uTools 环境中，将最小必要的本机能力封装附加到 window.services
 window.services = {
-  // 工具函数
-  initDarkMode: utils.initDarkMode,
-  teardownDarkMode: utils.teardownDarkMode,
-  applyDarkMode: utils.applyDarkMode,
-  initTabs: utils.initTabs,
-  showToast: utils.showToast,
-  escapeHtml: utils.escapeHtml,
-  switchToTab: utils.switchToTab,
+  // 环境、路径与宿主桥接
   loadEnvPath: utils.loadEnvPath,
   getPlatform: utils.getPlatform,
   pathExists: guardedPathExists,
-  setBusy: utils.setBusy,
-  runBusy: utils.runBusy,
   onPluginEnter,
   pickApkFile,
+  pickExecutableFile,
+  resolveDroppedApkFile,
 
-  // 设置相关函数
+  // 设置与 ADB 状态
   loadConfig: settings.loadConfig,
   saveConfig: settings.saveConfig,
-  setPlaceholdersByPlatform: settings.setPlaceholdersByPlatform,
-  checkAdbStatus: settings.checkAdbStatus,
+  checkAdbInPath: settings.checkAdbInPath,
 
-  // 设备信息相关函数
+  // 设备与无线调试
   refreshDeviceList: device.refreshDeviceList,
+  selectDevice: device.selectDevice,
+  onDevicesChanged: device.onDevicesChanged,
+  getDeviceSnapshot: device.getDeviceSnapshot,
   beginDeviceStartup: device.beginDeviceStartup,
   finishDeviceStartup: device.finishDeviceStartup,
   getSelectedDeviceId: device.getSelectedDeviceId,
@@ -109,12 +154,9 @@ window.services = {
   pairWirelessWithCode: device.pairWirelessWithCode,
   enableAdbWifi: device.enableAdbWifi,
 
-  // APK 分析相关函数
+  // APK 分析与安装
   analyzeApk: analyze.analyzeApk,
-
-  // APK 安装相关函数
   installApk: install.installApk,
-  initDropZone: install.initDropZone,
 
   // YADB（剪贴板等）
   PHONE_TEXT_MAX_LENGTH: yadb.PHONE_TEXT_MAX_LENGTH,
@@ -140,7 +182,18 @@ window.services = {
   readScreenRecord: phoneTools.readScreenRecord,
   saveScreenRecord: phoneTools.saveScreenRecord,
 
-  mountFileManager: files.mountFileManager,
+  // 手机文件读写与受控传输
+  listRemoteFiles: files.listRemoteFiles,
+  getCachedFileList: files.getCachedFileList,
+  retainFileListCache: files.retainFileListCache,
+  ensureRemoteDir: files.ensureRemoteDir,
+  createRemoteFile: files.createRemoteFile,
+  removeRemoteEntry: files.removeRemoteEntry,
+  pickFileDownloadDir: files.pickFileDownloadDir,
+  inspectDownloadTarget: files.inspectDownloadTarget,
+  downloadRemoteEntry: files.downloadRemoteEntry,
+  pickFileUploadPaths: files.pickFileUploadPaths,
+  uploadLocalFilesToDir: files.uploadLocalFilesToDir,
   uploadToPhoneDownload: files.uploadToPhoneDownload
 };
 

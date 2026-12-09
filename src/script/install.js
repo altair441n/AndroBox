@@ -3,19 +3,14 @@ const path = require('path');
 const {getAdbPath} = require('./settings.js');
 const {execAdbRaw, withDevice} = require('./adb.js');
 const {
-  showLoading,
-  removeLoading,
-  showError,
-  showToast,
   getTempDir,
-  setBusy,
   extractZipArchive,
   pathExists,
   collectApkFiles
 } = require('./utils.js');
 const {resolveTargetDeviceId} = require('./device.js');
 const {getApkInfo} = require('./analyze');
-const {authorizePath, assertAuthorizedPath} = require('./path-guard');
+const {assertAuthorizedPath} = require('./path-guard');
 
 const ABI_SPLIT_TOKENS = ['arm64_v8a', 'armeabi_v7a', 'armeabi', 'x86_64', 'x86'];
 const DENSITY_SPLIT_TOKENS = ['ldpi', 'mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi', 'tvdpi', 'anydpi', 'nodpi'];
@@ -360,106 +355,29 @@ async function installXapkFile(deviceId, apkPath, options = ['-r']) {
   }
 }
 
-function getSelectedInstallOptions() {
-  const options = ['-r'];
-  const optionCheckboxes = document.querySelectorAll('#install-apk .install-options input[type="checkbox"]:checked');
-  optionCheckboxes.forEach(checkbox => {
-    options.push(checkbox.value);
+// 安装 APK（仅执行校验与 ADB 安装，UI 状态由渲染层负责）
+async function installApk(filePath, installOptions = ['-r']) {
+  const safeFilePath = assertAuthorizedPath('apk-install', filePath, {
+    message: 'APK 路径未经用户选择或不在允许范围内'
   });
-  return options;
-}
 
-
-function markPairBusy(sourceButton, otherButton, busy) {
-  setBusy(sourceButton, busy);
-  if (otherButton && otherButton !== sourceButton) otherButton.disabled = busy;
-}
-
-// 处理安装 APK 的 UI 逻辑
-function installApk(filePath, sourceButton) {
-  let safeFilePath;
-  try {
-    safeFilePath = assertAuthorizedPath('apk-install', filePath, {
-      message: 'APK 路径未经用户选择或不在允许范围内'
-    });
-  } catch (error) {
-    return Promise.reject(error);
-  }
-
-  // 清空本页错误区
-  const apkCard = document.querySelector('#install-apk .card');
-  const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
-  previousMessages.forEach(message => message.remove());
-
-  // 隐藏命令行输出
-  document.getElementById('install-output').style.display = 'none';
-  
-  // 禁用选择文件和重新安装按钮，被点的那个转圈
-  const selectBtn = document.getElementById('select-install-apk');
-  const reinstallBtn = document.getElementById('reinstall-apk-btn');
-  const busyBtn = sourceButton || reinstallBtn || selectBtn;
-  markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, true);
-
-  // 显示加载中
-  showLoading(apkCard, '正在安装 APK...');
-
-  // 提取文件扩展名
   const filename = safeFilePath.split(/[\\/]/).pop();
   const extension = filename.toLowerCase().split('.').pop();
+  const options = Array.isArray(installOptions) && installOptions.length ? installOptions : ['-r'];
 
-  // 获取安装选项
-  const installOptions = getSelectedInstallOptions();
-
-  return resolveTargetDeviceId()
-    .then(deviceId => {
-      switch (extension) {
-        case 'apk':
-          return installApkFile(deviceId, safeFilePath, installOptions);
-        case 'apks':
-          return installApksFile(deviceId, safeFilePath, installOptions);
-        case 'apkm':
-          return installApkmFile(deviceId, safeFilePath, installOptions);
-        case 'xapk':
-          return installXapkFile(deviceId, safeFilePath, installOptions);
-        default:
-          throw new Error(`不支持的文件格式: ${extension}`);
-      }
-    })
-    .then(result => {
-      // 移除加载提示
-      removeLoading(apkCard);
-      markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
-      if (reinstallBtn) reinstallBtn.dataset.apkPath = safeFilePath;
-
-      // 根据结果显示提示或错误
-      if (result.includes('Success') || result.includes('成功')) {
-        // 显示成功提示
-        const successDiv = document.createElement('div');
-        successDiv.className = 'alert alert-success';
-        const strong = document.createElement('strong');
-        strong.textContent = '成功：';
-        successDiv.appendChild(strong);
-        successDiv.appendChild(document.createTextNode('APK 安装成功'));
-        apkCard.appendChild(successDiv);
-      } else {
-        // 显示警告信息
-        showError(apkCard, '安装可能失败，请检查设备连接状态', 0); // 0 表示不自动移除
-      }
-
-      return result;
-    })
-    .catch(error => {
-      // 移除加载提示
-      removeLoading(apkCard);
-      markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
-
-      // 显示错误信息，保留到下次操作
-      const errorMsg = error.toString();
-      showError(apkCard, errorMsg, 0); // 0 表示不自动移除
-      console.error('安装 APK 出错:', error);
-
-      throw error;
-    });
+  const deviceId = await resolveTargetDeviceId();
+  switch (extension) {
+    case 'apk':
+      return installApkFile(deviceId, safeFilePath, options);
+    case 'apks':
+      return installApksFile(deviceId, safeFilePath, options);
+    case 'apkm':
+      return installApkmFile(deviceId, safeFilePath, options);
+    case 'xapk':
+      return installXapkFile(deviceId, safeFilePath, options);
+    default:
+      throw new Error(`不支持的文件格式: ${extension}`);
+  }
 }
 
 // 在设备上打开应用
@@ -477,74 +395,8 @@ async function openAppOnDevice(deviceId, packageName) {
   return true;
 }
 
-// 初始化单个拖放区域
-function initDropZone(dropZoneId, callback) {
-  const scope = dropZoneId === 'install-drop-zone'
-    ? 'apk-install'
-    : dropZoneId === 'analyze-drop-zone'
-      ? 'apk-analyze'
-      : null;
-  const dropZone = document.getElementById(dropZoneId);
-  if (!dropZone || !scope) return;
-
-  // 拖动进入区域事件
-  dropZone.addEventListener('dragenter', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dropZone.classList.add('drop-zone-hover');
-  });
-
-  // 拖动在区域上方事件
-  dropZone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dropZone.classList.add('drop-zone-hover');
-  });
-
-  // 拖动离开区域事件
-  dropZone.addEventListener('dragleave', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dropZone.classList.remove('drop-zone-hover');
-  });
-
-  // 松开拖动事件（放下文件）
-  dropZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dropZone.classList.remove('drop-zone-hover');
-    if (typeof Event !== 'undefined' && e instanceof Event && !e.isTrusted) return;
-
-    const files = e.dataTransfer && e.dataTransfer.files;
-    if (files && files.length > 0) {
-      const file = files[0];
-      // 检查是否为支持的文件类型
-      const filePath = file && file.path;
-      if (!filePath) return;
-      const fileExt = path.extname(filePath).toLowerCase();
-
-      // 检查是否为支持的文件类型
-      if (['.apk', '.apks', '.apkm', '.xapk'].includes(fileExt)) {
-        let safePath;
-        try {
-          safePath = authorizePath(scope, filePath);
-        } catch (error) {
-          showToast(error.message || '无效的文件路径');
-          return;
-        }
-        // 传递文件路径和类型（不带点的扩展名）
-        const extType = fileExt.substring(1); // 移除开头的点
-        callback(safePath, extType);
-      } else {
-        showToast('仅支持 .apk、.apks、.apkm 和 .xapk 文件类型');
-      }
-    }
-  });
-}
-
 module.exports = {
   installApk,
-  initDropZone,
   openAppOnDevice,
   parseInstallResult,
   toAdbInstallFlags,

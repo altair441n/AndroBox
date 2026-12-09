@@ -6,7 +6,7 @@ const https = require('https');
 const {getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
 const {execAdb, withDevice} = require('./adb');
 const {resolveTargetDeviceId} = require('./device');
-const {getTempDir, showToast} = require('./utils');
+const {getTempDir} = require('./utils');
 
 const YADB_REMOTE_PATH = '/data/local/tmp/yadb';
 const YADB_REPO = 'ysbing/YADB';
@@ -308,50 +308,29 @@ async function getRemoteYadbHash(deviceId) {
 }
 
 async function writeToClipboard(text) {
-  try {
-    const value = assertPhoneTextLength(text);
-    const deviceId = await ensureYadb(await requireDevice());
-    const result = await runYadbTextCommand(deviceId, '-writeClipboard', value);
-    showToast('已发送到手机');
-    console.log('writeToClipboard result:', result);
-    return true;
-  } catch (error) {
-    showToast(`发送失败：${error.details || error.message}`);
-    console.error('writeToClipboard error:', error);
-    return false;
-  }
+  const value = assertPhoneTextLength(text);
+  const deviceId = await ensureYadb(await requireDevice());
+  const result = await runYadbTextCommand(deviceId, '-writeClipboard', value);
+  console.log('writeToClipboard result:', result);
+  return true;
 }
 
 async function sendAndPaste(text) {
-  try {
-    const value = assertPhoneTextLength(text);
-    const deviceId = await ensureYadb(await requireDevice());
-    // -keyboard 写入当前焦点输入框：先写入剪贴板，再粘贴。
-    await runYadbTextCommand(deviceId, '-keyboard', value);
-    showToast('已输入到手机');
-    return true;
-  } catch (error) {
-    showToast(`发送失败：${error.details || error.message}`);
-    console.error('sendAndPaste error:', error);
-    return false;
-  }
+  const value = assertPhoneTextLength(text);
+  const deviceId = await ensureYadb(await requireDevice());
+  // -keyboard 写入当前焦点输入框：先写入剪贴板，再粘贴。
+  await runYadbTextCommand(deviceId, '-keyboard', value);
+  return true;
 }
 
 async function readFromClipboard() {
-  try {
-    const deviceId = await ensureYadb(await requireDevice());
-    const content = await runYadbCommand(deviceId, ['-readClipboard']);
-    // 剪贴板为空时，YADB 输出字符串 null。
-    if (!content || content === 'null') {
-      showToast('手机剪贴板为空或无法读取');
-      return null;
-    }
-    return content;
-  } catch (error) {
-    showToast(`读取失败：${error.details || error.message}`);
-    console.error('readFromClipboard error:', error);
+  const deviceId = await ensureYadb(await requireDevice());
+  const content = await runYadbCommand(deviceId, ['-readClipboard']);
+  // 剪贴板为空时，YADB 输出字符串 null。
+  if (!content || content === 'null') {
     return null;
   }
+  return content;
 }
 
 module.exports = {

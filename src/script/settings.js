@@ -3,7 +3,6 @@ const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
 const {execFile} = require('child_process');
-const {showLoading, removeLoading, getPlatform} = require('./utils');
 
 // 8.0 之前写在用户主目录；有插件本地数据目录时迁过去
 const LEGACY_CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
@@ -155,43 +154,6 @@ function checkAdbInPath() {
   });
 }
 
-function setPlaceholdersByPlatform() {
-  const platform = getPlatform();
-  const adbPathInput = document.getElementById('adb-path');
-
-  if (platform === 'win32') {
-    adbPathInput.placeholder = "例如：C:\\Users\\用户名\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
-  } else if (platform === 'darwin') {
-    adbPathInput.placeholder = "例如：/Users/用户名/Library/Android/sdk/platform-tools/adb";
-  } else {
-    adbPathInput.placeholder = "例如：/home/用户名/Android/sdk/platform-tools/adb";
-  }
-}
-
-async function checkAdbStatus() {
-  const adbStatus = document.getElementById('adb-status');
-  showLoading(adbStatus, '正在检查 ADB 环境...');
-
-  const result = await checkAdbInPath();
-  removeLoading(adbStatus);
-
-  if (result.installed) {
-    adbStatus.textContent = '';
-    const strong = document.createElement('strong');
-    strong.textContent = 'ADB 已安装！';
-    adbStatus.appendChild(strong);
-    adbStatus.appendChild(document.createTextNode(` 版本：${result.version}`));
-    adbStatus.className = 'alert alert-success';
-  } else {
-    adbStatus.textContent = '';
-    const strong = document.createElement('strong');
-    strong.textContent = 'ADB 未安装或未添加到环境变量！';
-    adbStatus.appendChild(strong);
-    adbStatus.appendChild(document.createTextNode(' 请在设置中配置 ADB 路径。'));
-    adbStatus.className = 'alert alert-danger';
-  }
-}
-
 module.exports = {
   loadConfig,
   saveConfig,
@@ -202,7 +164,5 @@ module.exports = {
   getAdbExecOptions,
   ADB_DEFAULT_TIMEOUT_MS,
   ADB_MDNS_TIMEOUT_MS,
-  checkAdbInPath,
-  setPlaceholdersByPlatform,
-  checkAdbStatus
+  checkAdbInPath
 };

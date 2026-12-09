@@ -4,7 +4,6 @@ const {
   getAdbExecOptions
 } = require('./settings.js');
 const {execAdb} = require('./adb.js');
-const {showLoading, removeLoading, escapeHtml} = require('./utils');
 
 function isTcpEndpoint(value) {
   return /^[^:\s]+:\d+$/.test(String(value || '').trim());
@@ -244,43 +243,49 @@ function getDeviceSnapshot() {
   };
 }
 
-function notifyDevicesChanged() {
-  if (typeof window === 'undefined' || !window.services) return;
-  const hook = window.services.syncFileDevices;
-  if (typeof hook !== 'function') return;
-  try {
-    hook();
-  } catch (error) {
-    console.error('同步文件管理设备列表失败:', error);
-  }
+const deviceChangeListeners = new Set();
+
+function buildDevicePayload(extra = {}) {
+  return Object.assign({
+    selectedId: deviceState.selectedId,
+    devices: deviceState.devices.map(device => Object.assign({}, device, {
+      connectionKind: getConnectionKind(device.id)
+    })),
+    error: null,
+    loading: false,
+    quiet: false,
+    unchanged: false,
+    selectedChanged: false
+  }, extra);
 }
 
-function updateInstallDeviceBanner(deviceId, deviceName) {
-  const hasDevice = Boolean(deviceId);
-  const currentPanel = document.getElementById('install-current-device');
-  const noDevicePanel = document.getElementById('install-no-device');
-  const idEl = document.getElementById('install-device-id');
-  const nameEl = document.getElementById('install-device-name');
+function onDevicesChanged(listener) {
+  if (typeof listener !== 'function') return () => {};
+  deviceChangeListeners.add(listener);
+  return () => {
+    deviceChangeListeners.delete(listener);
+  };
+}
 
-  if (currentPanel) currentPanel.style.display = hasDevice ? 'block' : 'none';
-  if (noDevicePanel) noDevicePanel.style.display = hasDevice ? 'none' : 'block';
-
-  if (idEl) {
-    const nextId = deviceId || '没有可用设备';
-    if (idEl.textContent !== nextId) idEl.textContent = nextId;
-    if (deviceId) {
-      idEl.setAttribute('data-tip', deviceId);
-      idEl.setAttribute('data-tip-select', '');
-    } else {
-      idEl.removeAttribute('data-tip');
-      idEl.removeAttribute('data-tip-select');
+function notifyDevicesChanged(extra = {}) {
+  const payload = buildDevicePayload(extra);
+  deviceChangeListeners.forEach(listener => {
+    try {
+      listener(payload);
+    } catch (error) {
+      console.error('通知设备状态变化失败:', error);
     }
-    idEl.removeAttribute('title');
-  }
-  if (nameEl) {
-    const nextName = deviceName || '没有可用设备';
-    if (nameEl.textContent !== nextName) nameEl.textContent = nextName;
-  }
+  });
+}
+
+function selectDevice(deviceId) {
+  if (!deviceId) return false;
+  if (!deviceState.devices.some(device => device.id === deviceId)) return false;
+  if (deviceState.selectedId === deviceId) return false;
+  deviceState.selectedId = deviceId;
+  lastDeviceListFingerprint = '';
+  notifyDevicesChanged({selectedChanged: true});
+  return true;
 }
 
 async function refreshDeviceList(preferredId = null, options = {}) {
@@ -296,9 +301,8 @@ async function refreshDeviceList(preferredId = null, options = {}) {
     return waitForDeviceListRefreshIdle();
   }
 
-  const deviceList = document.getElementById('device-list');
   if (!quiet) {
-    showLoading(deviceList, '正在加载设备列表...');
+    notifyDevicesChanged({loading: true, quiet: false});
   }
 
   deviceListRefreshInflight = (async () => {
@@ -309,7 +313,7 @@ async function refreshDeviceList(preferredId = null, options = {}) {
       if (quiet && preferredId == null) {
         const transportSig = buildTransportSignature(adbMap);
         if (transportSig === lastTransportSignature && lastDeviceListFingerprint) {
-          return;
+          return buildDevicePayload({quiet: true, unchanged: true});
         }
         lastTransportSignature = transportSig;
       }
@@ -321,14 +325,9 @@ async function refreshDeviceList(preferredId = null, options = {}) {
         lastTransportSignature = '';
         deviceState.devices = [];
         deviceState.selectedId = null;
-        if (!quiet) removeLoading(deviceList);
-        deviceList.innerHTML = '<div class="alert alert-warning">没有找到已连接的设备。</div>';
-        updateInstallDeviceBanner(null, null);
-        if (previousSelectedDeviceId && window.services.updateYadbStatus) {
-          window.services.updateYadbStatus();
-        }
-        notifyDevicesChanged();
-        return;
+        const selectedChanged = Boolean(previousSelectedDeviceId);
+        notifyDevicesChanged({quiet, selectedChanged});
+        return buildDevicePayload({quiet, selectedChanged});
       }
 
       if (!quiet || preferredId != null) {
@@ -342,126 +341,24 @@ async function refreshDeviceList(preferredId = null, options = {}) {
       deviceState.selectedId = selectedId;
 
       const fingerprint = buildDeviceListFingerprint(devices, selectedId);
-      const selectedDevice = devices.find(device => device.id === selectedId);
-      const displayName = (selectedDevice && (selectedDevice.deviceName || selectedDevice.model)) || '未知设备';
+      const selectedChanged = selectedId !== previousSelectedDeviceId;
 
-      // quiet：详情指纹保持时只同步安装页横幅
       if (quiet && fingerprint === lastDeviceListFingerprint) {
-        updateInstallDeviceBanner(selectedId, displayName);
-        return;
+        notifyDevicesChanged({quiet: true, unchanged: true, selectedChanged});
+        return buildDevicePayload({quiet: true, unchanged: true, selectedChanged});
       }
       lastDeviceListFingerprint = fingerprint;
 
-      let html = '';
-      devices.forEach(device => {
-        const isSelected = device.id === selectedId;
-        const name = device.deviceName || device.model || '未知设备';
-        const safeId = escapeHtml(device.id);
-        const safeName = escapeHtml(name);
-        const safeSdk = escapeHtml(device.sdkVersion || '');
-        const safeAndroid = escapeHtml(device.androidVersion || '未知');
-        const safeSdkLabel = escapeHtml(device.sdkVersion || '未知');
-        const safeDeviceName = escapeHtml(device.deviceName || '未知');
-        const safeModel = escapeHtml(device.model || '未知');
-        const safeManu = escapeHtml(device.manufacturer || '未知');
-        const safeAbi = escapeHtml(device.cpuAbi || '未知');
-        const safeRes = escapeHtml(device.screenResolution || '未知');
-        const safeBatt = escapeHtml(device.batteryLevel || '未知');
-        const kind = escapeHtml(getConnectionKind(device.id));
-
-        html += `
-          <div class="device-item ${isSelected ? 'selected' : ''}" data-device-id="${safeId}" data-device-name="${safeName}" data-device-sdk="${safeSdk}">
-            <div class="device-info">
-              <div class="device-info-item">
-                <span class="device-info-label">设备 ID · ${kind}</span>
-                <span class="device-info-value" data-tip="${safeId}" data-tip-select>${safeId}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">Android 版本</span>
-                <span class="device-info-value">${safeAndroid}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">SDK 版本</span>
-                <span class="device-info-value">${safeSdkLabel}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">设备名称</span>
-                <span class="device-info-value">${safeDeviceName}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">设备型号</span>
-                <span class="device-info-value">${safeModel}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">制造商</span>
-                <span class="device-info-value">${safeManu}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">CPU 架构</span>
-                <span class="device-info-value">${safeAbi}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">屏幕分辨率</span>
-                <span class="device-info-value">${safeRes}</span>
-              </div>
-              <div class="device-info-item">
-                <span class="device-info-label">电池电量</span>
-                <span class="device-info-value">${safeBatt}</span>
-              </div>
-            </div>
-            <div class="device-select" data-selected="${isSelected}">
-              <img src="res/img/${isSelected ? 'ic_selected' : 'ic_unselected'}.png" alt="选择设备" />
-            </div>
-          </div>
-        `;
-      });
-
-      if (!quiet) removeLoading(deviceList);
-      deviceList.innerHTML = html;
-
-      document.querySelectorAll('.device-select').forEach(selectBtn => {
-        selectBtn.addEventListener('click', function () {
-          const selected = this.getAttribute('data-selected') === 'true';
-          if (!selected) {
-            document.querySelectorAll('.device-select').forEach(btn => {
-              btn.setAttribute('data-selected', 'false');
-              btn.classList.remove('selected');
-              btn.querySelector('img').src = 'res/img/ic_unselected.png';
-              document.querySelectorAll('.device-item').forEach(item => {
-                item.classList.remove('selected');
-              });
-            });
-
-            this.setAttribute('data-selected', 'true');
-            this.classList.add('selected');
-            this.querySelector('img').src = 'res/img/ic_selected.png';
-            this.closest('.device-item').classList.add('selected');
-
-            const deviceItem = this.closest('.device-item');
-            const deviceId = deviceItem.getAttribute('data-device-id');
-            const deviceName = deviceItem.getAttribute('data-device-name');
-            deviceState.selectedId = deviceId;
-            updateInstallDeviceBanner(deviceId, deviceName);
-            lastDeviceListFingerprint = '';
-            if (window.services.updateYadbStatus) window.services.updateYadbStatus();
-            notifyDevicesChanged();
-          }
-        });
-      });
-
-      updateInstallDeviceBanner(selectedId, displayName);
-      notifyDevicesChanged();
+      notifyDevicesChanged({quiet, unchanged: false, selectedChanged});
+      return buildDevicePayload({quiet, unchanged: false, selectedChanged});
     } catch (error) {
       console.error('刷新设备列表出错: ', error);
-      if (!quiet) {
-        removeLoading(deviceList);
-        deviceList.innerHTML = '<div class="alert alert-danger">获取设备列表失败，请检查 ADB 连接。</div>';
-      }
-    }
-
-    const currentSelectedId = getSelectedDeviceId();
-    if (currentSelectedId !== previousSelectedDeviceId && window.services.updateYadbStatus) {
-      window.services.updateYadbStatus();
+      notifyDevicesChanged({
+        quiet,
+        error: (error && (error.details || error.message)) || '获取设备列表失败，请检查 ADB 连接。',
+        selectedChanged: getSelectedDeviceId() !== previousSelectedDeviceId
+      });
+      return buildDevicePayload({quiet, error: error && error.message || '获取设备列表失败'});
     }
   })().finally(() => {
     deviceListRefreshInflight = null;
@@ -644,6 +541,8 @@ function wirelessApi() {
 module.exports = {
   getConnectedDevices,
   refreshDeviceList,
+  selectDevice,
+  onDevicesChanged,
   beginDeviceStartup,
   finishDeviceStartup,
   getSelectedDeviceId,
