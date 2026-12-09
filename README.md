@@ -32,13 +32,18 @@
 | `手机截图` | 截取手机屏幕 | 打开截图预览页 |
 | `手机录屏` | 录制手机屏幕 | 打开录屏页 |
 
-## 环境要求
+## 安装与环境要求
+
+在 uTools 插件应用市场搜索 `AndroBox` 安装即可使用。
+
+运行依赖：
 
 - [uTools](https://www.u-tools.cn/)（推荐 8.0 及以上）
 - Android Platform Tools（`adb`）
-- Node.js 18+（仅本地开发与运行测试需要）
 
 ## 本地开发与打包
+
+本地开发与运行单元测试需要 Node.js 18+。
 
 ### 1. 安装依赖并运行测试
 
@@ -66,23 +71,6 @@ npm run pack
 ```
 
 在 uTools 开发者工具中选择生成的目录即可打包发布。
-
-## 目录结构
-
-```text
-AndroBox/
-├── plugin.json             # uTools 插件配置与触发入口
-├── package.json            # 依赖与脚本配置
-├── scripts/
-│   └── pack.sh             # 生成干净的 uTools 打包目录
-├── src/
-│   ├── index.html          # 插件主界面
-│   ├── preload.js          # Node 侧桥接入口
-│   ├── res/                # 图标资源
-│   ├── style/              # 样式文件
-│   └── script/             # 核心功能模块
-└── test/                   # 单元测试（node --test）
-```
 
 ## 鸣谢
 

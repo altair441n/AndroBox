@@ -32,13 +32,18 @@ An Android development and debugging toolbox plugin for [uTools](https://www.u-t
 | `手机截图` | Capture phone screenshot | Opens screenshot preview |
 | `手机录屏` | Record phone screen | Opens screen recorder |
 
-## Requirements
+## Installation & Requirements
+
+Search for `AndroBox` in the uTools Plugin Store to install.
+
+Runtime requirements:
 
 - [uTools](https://www.u-tools.cn/) (8.0+ recommended)
 - Android Platform Tools (`adb`)
-- Node.js 18+ (for local development and unit tests)
 
 ## Development & Packaging
+
+Node.js 18+ is required for local development and running unit tests.
 
 ### Install Dependencies & Run Tests
 
