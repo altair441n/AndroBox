@@ -34,6 +34,8 @@ async function init() {
   watchWirelessTab();
   initPhoneClipboardField();
   initPhoneToolTabs();
+  initSettingsTabs();
+  initTabKeyNavigation();
   window.AndroBoxFilesUI.mountFileManager(services);
   services.onDevicesChanged(renderDeviceState);
 
@@ -135,6 +137,14 @@ async function initPaths() {
   if (config.adbPath) {
     document.getElementById('adb-path').value = config.adbPath;
   }
+  syncClearAdbPathButton();
+}
+
+function syncClearAdbPathButton() {
+  const input = document.getElementById('adb-path');
+  const button = document.getElementById('clear-adb-path');
+  if (!button) return;
+  button.hidden = !(input && input.value.length > 0);
 }
 
 function escapeHtml(value) {
@@ -155,6 +165,8 @@ function setPlaceholdersByPlatform() {
   }
 }
 
+let adbAvailable = null;
+
 async function checkAdbStatus() {
   const adbStatus = document.getElementById('adb-status');
   if (!adbStatus) return;
@@ -163,7 +175,10 @@ async function checkAdbStatus() {
   const result = await services.checkAdbInPath();
   ui.removeLoading(adbStatus);
 
-  if (result.installed) {
+  adbAvailable = Boolean(result && result.installed);
+  const configuredPath = (document.getElementById('adb-path')?.value || '').trim();
+
+  if (adbAvailable) {
     adbStatus.textContent = '';
     const strong = document.createElement('strong');
     strong.textContent = 'ADB 已安装！';
@@ -173,11 +188,17 @@ async function checkAdbStatus() {
   } else {
     adbStatus.textContent = '';
     const strong = document.createElement('strong');
-    strong.textContent = 'ADB 未安装或未添加到环境变量！';
+    strong.textContent = configuredPath ? 'ADB 路径无效！' : '未检测到 ADB！';
     adbStatus.appendChild(strong);
-    adbStatus.appendChild(document.createTextNode(' 请在设置中配置 ADB 路径。'));
+    adbStatus.appendChild(document.createTextNode(
+      configuredPath
+        ? ' 请检查上方路径，或清空以使用系统环境变量。'
+        : ' 请安装并配置环境变量，或在上方选择 ADB 路径。'
+    ));
     adbStatus.className = 'alert alert-danger';
   }
+
+  updateYadbStatus();
 }
 
 function updateInstallDeviceBanner(deviceId, deviceName) {
@@ -363,6 +384,17 @@ async function updateYadbStatus() {
   const deviceId = services.getSelectedDeviceId();
   const seq = ++yadbStatusSeq;
 
+  if (adbAvailable === false) {
+    lastYadbCheckedDeviceId = null;
+    statusElement.textContent = 'ADB 未就绪，请先在上方配置有效的 ADB 路径。';
+    statusElement.className = 'alert alert-warning';
+    installButton.textContent = '安装';
+    installButton.disabled = true;
+    removeButton.disabled = true;
+    updateClipboardSyncUI({ready: false, reason: 'no-adb'});
+    return;
+  }
+
   if (!deviceId) {
     lastYadbCheckedDeviceId = null;
     statusElement.textContent = '没有找到已连接的设备。';
@@ -428,7 +460,9 @@ function updateClipboardSyncUI({ready, reason} = {}) {
 
   resetPhoneClipboardPreview();
 
-  if (reason === 'no-device') {
+  if (reason === 'no-adb') {
+    hint.textContent = 'ADB 未就绪，请先到设置页配置有效的 ADB 路径。';
+  } else if (reason === 'no-device') {
     hint.textContent = '没有找到已连接的设备。';
   } else if (reason === 'checking') {
     hint.textContent = '正在检测 YADB...';
@@ -523,30 +557,20 @@ function initPairModal() {
   });
 }
 
-function copyYadbRepoLink() {
+function openYadbRepoLink() {
   const link = document.getElementById('yadb-repo-link');
-  const text = link ? (link.getAttribute('data-repo') || link.textContent.trim()) : '';
-  if (!text) return;
-  let copied = false;
-  if (typeof utools !== 'undefined' && typeof utools.copyText === 'function') {
-    copied = utools.copyText(text) !== false;
+  const url = link ? (link.getAttribute('data-repo') || link.textContent.trim()) : '';
+  if (!/^https:\/\/github\.com\/ysbing\/YADB$/i.test(url)) return;
+  if (window.AndroBoxTip) window.AndroBoxTip.hideTip();
+  if (typeof utools !== 'undefined' && typeof utools.shellOpenExternal === 'function') {
+    utools.shellOpenExternal(url);
+    return;
   }
-  if (!copied) {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.left = '-9999px';
-    document.body.appendChild(area);
-    area.select();
-    try {
-      copied = document.execCommand('copy');
-    } catch (error) {
-      copied = false;
-    }
-    area.remove();
+  if (typeof window.open === 'function') {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
   }
-  ui.showToast(copied ? '已复制' : '复制失败');
+  ui.showToast('当前环境无法打开链接');
 }
 
 function fillYadbDownloadVersion() {
@@ -834,6 +858,7 @@ function persistAdbPath() {
   if (!input) return Promise.resolve();
   const next = input.value.trim();
   input.value = next;
+  syncClearAdbPathButton();
   return services.loadConfig().then(async config => {
     const previous = String(config.adbPath || '').trim();
     if (previous === next && !Object.prototype.hasOwnProperty.call(config, 'screenshotDir')) return;
@@ -867,7 +892,11 @@ let lastWirelessListFingerprint = '';
 
 function isWirelessTabActive() {
   const settings = document.getElementById('settings');
-  return Boolean(settings && settings.classList.contains('active'));
+  const wireless = document.getElementById('wireless');
+  return Boolean(
+    settings && settings.classList.contains('active')
+    && wireless && wireless.classList.contains('active')
+  );
 }
 
 function isWirelessVisible() {
@@ -899,7 +928,7 @@ function stopWirelessPolling() {
 function watchWirelessTab() {
   document.querySelectorAll('.tab-button').forEach(button => {
     button.addEventListener('click', () => {
-      if (button.getAttribute('data-tab') === 'settings') startWirelessPolling();
+      if (isWirelessVisible()) startWirelessPolling();
       else stopWirelessPolling();
     });
   });
@@ -918,15 +947,6 @@ function watchWirelessTab() {
     });
   }
   if (isWirelessVisible()) startWirelessPolling();
-}
-
-function clearTip(element) {
-  if (!element) return;
-  element.textContent = '';
-  element.removeAttribute('data-tip');
-  element.removeAttribute('data-tip-select');
-  element.removeAttribute('data-path');
-  element.removeAttribute('title');
 }
 
 const SHOW_IN_FOLDER_LABEL = '打开位置';
@@ -1258,18 +1278,27 @@ function initPhoneClipboardField() {
   if (result) {
     result.addEventListener('input', () => {
       fitClipboardField(result);
+      syncClearPhoneClipboardResultButton();
       resetCopyButton(document.getElementById('copy-phone-clipboard'));
     });
   }
   fitClipboardField(input);
   syncClearPhoneClipboardButton();
+  syncClearPhoneClipboardResultButton();
 }
 
 function syncClearPhoneClipboardButton() {
   const input = document.getElementById('phone-clipboard-text');
   const button = document.getElementById('clear-phone-clipboard');
   if (!button) return;
-  button.disabled = !(input && input.value.length > 0);
+  button.hidden = !(input && input.value.length > 0);
+}
+
+function syncClearPhoneClipboardResultButton() {
+  const result = document.getElementById('phone-clipboard-result');
+  const button = document.getElementById('clear-phone-clipboard-result');
+  if (!button) return;
+  button.hidden = !(result && !result.hidden && result.value.length > 0);
 }
 
 function switchPhoneToolTab(phoneTab) {
@@ -1296,6 +1325,76 @@ function initPhoneToolTabs() {
     button.addEventListener('click', () => {
       switchPhoneToolTab(button.getAttribute('data-phone-tab'));
     });
+  });
+}
+
+function switchSettingsTab(settingsTab) {
+  const root = document.getElementById('settings');
+  if (!root || !settingsTab) return;
+  const buttons = root.querySelectorAll('.sub-tab-button');
+  let matched = false;
+  buttons.forEach(button => {
+    const active = button.getAttribute('data-settings-tab') === settingsTab;
+    button.classList.toggle('active', active);
+    if (active) matched = true;
+  });
+  if (!matched) return;
+  const basic = document.getElementById('settings-basic');
+  const wireless = document.getElementById('wireless');
+  if (basic) basic.classList.toggle('active', settingsTab === 'basic');
+  if (wireless) wireless.classList.toggle('active', settingsTab === 'wireless');
+  if (isWirelessVisible()) startWirelessPolling();
+  else stopWirelessPolling();
+}
+
+function initSettingsTabs() {
+  const root = document.getElementById('settings');
+  if (!root) return;
+  root.querySelectorAll('.sub-tab-button').forEach(button => {
+    button.addEventListener('click', () => {
+      switchSettingsTab(button.getAttribute('data-settings-tab'));
+    });
+  });
+}
+
+let tabKeyNavBound = false;
+
+function hasBlockingOverlay() {
+  return Boolean(
+    document.querySelector('.app-modal:not([hidden])')
+    || document.querySelector('.file-menu:not([hidden])')
+  );
+}
+
+function initTabKeyNavigation() {
+  if (tabKeyNavBound) return;
+  tabKeyNavBound = true;
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.isComposing || event.keyCode === 229) return;
+
+    // 关闭默认 Tab 焦点乱跳；弹窗或右键菜单打开时保持当前视图不动
+    event.preventDefault();
+    if (hasBlockingOverlay()) return;
+
+    const tabs = [...document.querySelectorAll('.tab-buttons > .tab-button:not([data-tab="settings"])')];
+    if (tabs.length === 0) return;
+
+    const currentIndex = tabs.findIndex(btn => btn.classList.contains('active'));
+    let nextIndex;
+    if (currentIndex === -1) {
+      nextIndex = event.shiftKey ? tabs.length - 1 : 0;
+    } else {
+      nextIndex = (currentIndex + (event.shiftKey ? -1 : 1) + tabs.length) % tabs.length;
+    }
+
+    const activeEl = document.activeElement;
+    if (activeEl && typeof activeEl.blur === 'function') {
+      activeEl.blur();
+    }
+    if (window.AndroBoxTip) window.AndroBoxTip.hideTip();
+    tabs[nextIndex].click();
   });
 }
 
@@ -1426,7 +1525,19 @@ function bindEvents() {
     input.value = '';
     fitClipboardField(input);
     syncClearPhoneClipboardButton();
+    if (window.AndroBoxTip) window.AndroBoxTip.hideTip();
     input.focus();
+  });
+
+  document.getElementById('clear-phone-clipboard-result').addEventListener('click', function () {
+    const result = document.getElementById('phone-clipboard-result');
+    if (!result || !result.value) return;
+    result.value = '';
+    fitClipboardField(result);
+    syncClearPhoneClipboardResultButton();
+    resetCopyButton(document.getElementById('copy-phone-clipboard'));
+    if (window.AndroBoxTip) window.AndroBoxTip.hideTip();
+    result.focus();
   });
 
   document.getElementById('phone-clipboard').addEventListener('click', function () {
@@ -1477,9 +1588,19 @@ function bindEvents() {
   });
 
   bindExecutablePicker('select-adb-path', 'adb-path', '选择 ADB 可执行文件');
-  document.getElementById('adb-path').addEventListener('change', persistAdbPath);
+  const adbPathInput = document.getElementById('adb-path');
+  adbPathInput.addEventListener('input', syncClearAdbPathButton);
+  adbPathInput.addEventListener('change', persistAdbPath);
+  document.getElementById('clear-adb-path').addEventListener('click', function () {
+    if (!adbPathInput || !adbPathInput.value) return;
+    adbPathInput.value = '';
+    syncClearAdbPathButton();
+    if (window.AndroBoxTip) window.AndroBoxTip.hideTip();
+    persistAdbPath();
+    adbPathInput.focus();
+  });
 
-  document.getElementById('yadb-repo-link').addEventListener('click', copyYadbRepoLink);
+  document.getElementById('yadb-repo-link').addEventListener('click', openYadbRepoLink);
 
   document.getElementById('install-yadb').addEventListener('click', function () {
     const button = this;
@@ -1642,6 +1763,7 @@ function resetPhoneClipboardPreview() {
     result.value = '';
     result.hidden = true;
   }
+  syncClearPhoneClipboardResultButton();
   if (button) {
     button.hidden = true;
     resetCopyButton(button);
@@ -1655,6 +1777,7 @@ function showPhoneClipboardContent(content) {
   result.value = content;
   result.hidden = false;
   fitClipboardField(result);
+  syncClearPhoneClipboardResultButton();
   button.hidden = false;
   resetCopyButton(button);
 }

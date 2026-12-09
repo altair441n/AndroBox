@@ -133,19 +133,34 @@ function yadbDownloadUrls(version) {
 
 function requestBuffer(url, options = {}, redirectsLeft = 5) {
   const timeout = options.timeout || 20000;
+  const signal = options.signal || null;
   const headers = Object.assign({'User-Agent': 'AndroBox'}, options.headers);
   return new Promise((resolve, reject) => {
     let settled = false;
+    let req = null;
+    const onAbort = () => {
+      if (req) req.destroy(new Error('下载已取消'));
+      fail(new Error('下载已取消'));
+    };
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
     const fail = (error) => {
       if (settled) return;
       settled = true;
+      cleanup();
       reject(error instanceof Error ? error : new Error(String(error)));
     };
     const ok = (value) => {
       if (settled) return;
       settled = true;
+      cleanup();
       resolve(value);
     };
+    if (signal && signal.aborted) {
+      fail(new Error('下载已取消'));
+      return;
+    }
     let parsed;
     try {
       parsed = new URL(url);
@@ -158,7 +173,7 @@ function requestBuffer(url, options = {}, redirectsLeft = 5) {
       return;
     }
     const lib = parsed.protocol === 'https:' ? https : http;
-    const req = lib.get(parsed, {headers}, (res) => {
+    req = lib.get(parsed, {headers}, (res) => {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume();
@@ -187,17 +202,18 @@ function requestBuffer(url, options = {}, redirectsLeft = 5) {
       res.on('end', () => ok(Buffer.concat(chunks)));
       res.on('error', fail);
     });
+    if (signal) signal.addEventListener('abort', onAbort, {once: true});
     req.setTimeout(timeout, () => req.destroy(new Error('下载超时')));
     req.on('error', fail);
   });
 }
 
-async function downloadVerifiedYadb(release) {
+async function downloadVerifiedYadb(release, urls = yadbDownloadUrls(release.version)) {
+  const controller = new AbortController();
   let sawMismatch = false;
-  let lastError = null;
-  for (const url of yadbDownloadUrls(release.version)) {
+  const attempts = urls.map(async (url) => {
     try {
-      const buffer = await requestBuffer(url, {timeout: 20000});
+      const buffer = await requestBuffer(url, {timeout: 20000, signal: controller.signal});
       const hash = crypto.createHash('sha256').update(buffer).digest('hex');
       if (hash !== release.sha256) {
         sawMismatch = true;
@@ -205,14 +221,23 @@ async function downloadVerifiedYadb(release) {
       }
       return buffer;
     } catch (error) {
-      lastError = error;
-      console.error('下载 YADB 失败:', url, error);
+      if (!controller.signal.aborted) {
+        console.error('下载 YADB 失败:', url, error);
+      }
+      throw error;
     }
+  });
+  try {
+    const buffer = await Promise.any(attempts);
+    controller.abort();
+    return buffer;
+  } catch (error) {
+    controller.abort();
+    if (sawMismatch) {
+      throw new Error('文件 SHA-256 与下载版本的官方值不一致，安装已停止');
+    }
+    throw new Error('下载 YADB 失败，请检查网络后重试');
   }
-  if (sawMismatch && (!lastError || lastError.message === '文件校验失败')) {
-    throw new Error('文件 SHA-256 与下载版本的官方值不一致，安装已停止');
-  }
-  throw new Error('下载 YADB 失败，请检查网络后重试');
 }
 
 async function checkYadb(deviceId = null) {
@@ -348,6 +373,7 @@ module.exports = {
   versionFromDownloadUrl,
   knownRelease,
   yadbDownloadUrls,
+  downloadVerifiedYadb,
   checkYadb,
   pushYadb,
   removeYadb,

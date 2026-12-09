@@ -1,8 +1,11 @@
 const {describe, it} = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
+const crypto = require('node:crypto');
 const {
   buildYadbShellLine,
   yadbDownloadUrls,
+  downloadVerifiedYadb,
   YADB_DOWNLOAD_URL,
   YADB_RELEASES,
   YADB_SHA256,
@@ -10,6 +13,22 @@ const {
   knownRelease,
   versionFromDownloadUrl
 } = require('../src/script/yadb');
+
+function startTestServer(handler) {
+  return new Promise((resolve) => {
+    const server = http.createServer(handler);
+    server.listen(0, '127.0.0.1', () => {
+      const {port} = server.address();
+      resolve({
+        url: `http://127.0.0.1:${port}`,
+        close: () => new Promise(done => {
+          server.closeAllConnections();
+          server.close(done);
+        })
+      });
+    });
+  });
+}
 
 describe('yadb shell command', () => {
   it('keeps the app_process line when adb is already shell', () => {
@@ -43,5 +62,47 @@ describe('yadb shell command', () => {
       line,
       "su 2000 sh -c 'app_process -Djava.class.path=/data/local/tmp/yadb /data/local/tmp com.ysbing.yadb.Main -writeClipboard '\\''a'\\''\\'\\'''\\''b'\\'''"
     );
+  });
+
+  it('races download sources and picks the first valid SHA-256 payload', async () => {
+    const payload = Buffer.from('valid-yadb-binary');
+    const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
+    const server = await startTestServer((req, res) => {
+      if (req.url === '/slow') {
+        // Stalls until aborted by race winner
+        return;
+      }
+      if (req.url === '/tampered') {
+        res.writeHead(200);
+        res.end('tampered-bytes');
+        return;
+      }
+      if (req.url === '/fast') {
+        setTimeout(() => {
+          res.writeHead(200);
+          res.end(payload);
+        }, 30);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    try {
+      const start = Date.now();
+      const buf = await downloadVerifiedYadb(
+        {version: '1.1.3', sha256},
+        [`${server.url}/slow`, `${server.url}/tampered`, `${server.url}/fast`]
+      );
+      assert.deepEqual(buf, payload);
+      assert.ok(Date.now() - start < 2000, 'should not wait for stalled source');
+
+      await assert.rejects(
+        () => downloadVerifiedYadb({version: '1.1.3', sha256}, [`${server.url}/tampered`]),
+        /SHA-256/
+      );
+    } finally {
+      await server.close();
+    }
   });
 });

@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AndroBox - Android 工具箱</title>
-  <link rel="stylesheet" href="style/bootstrap.min.css">
   <link rel="stylesheet" href="style/style.css">
 </head>
 <body>
@@ -31,9 +30,8 @@
         <img src="res/img/device-line-light.svg" class="tab-icon" data-icon-name="device" alt="devices">
         <span>设备信息</span>
       </button>
-      <button class="tab-button" data-tab="settings">
+      <button class="tab-button tab-settings-btn" data-tab="settings" data-tip="设置" aria-label="设置">
         <img src="res/img/settings-line-light.svg" class="tab-icon" data-icon-name="settings" alt="settings">
-        <span>设置</span>
       </button>
     </div>
 
@@ -200,18 +198,27 @@
           <div id="clipboard-sync-hint" class="alert alert-warning">没有找到已连接的设备。</div>
           <div id="clipboard-sync-controls" hidden>
             <div class="form-group phone-clipboard-group">
-              <textarea id="phone-clipboard-text" class="phone-clipboard-text" rows="1" placeholder="最多 2000 字"></textarea>
+              <div class="field-clearable">
+                <textarea id="phone-clipboard-text" class="phone-clipboard-text" rows="1" placeholder="最多 2000 字"></textarea>
+                <button id="clear-phone-clipboard" class="field-clear-btn" type="button" data-tip="清空" aria-label="清空" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 10.5858L16.9497 5.63604L18.364 7.05025L13.4142 12L18.364 16.9497L16.9497 18.364L12 13.4142L7.05025 18.364L5.63604 16.9497L10.5858 12L5.63604 7.05025L7.05025 5.63604L12 10.5858Z"></path></svg>
+                </button>
+              </div>
               <div class="action-row phone-clipboard-actions">
                 <button id="send-to-phone" class="btn btn-primary">发送到手机</button>
                 <button id="send-and-paste" class="btn btn-primary">输入到手机</button>
-                <button id="clear-phone-clipboard" class="btn btn-danger" type="button" disabled>清空</button>
               </div>
             </div>
             <div class="action-row">
               <button id="phone-clipboard" class="btn btn-success" type="button">手机剪贴板</button>
               <button id="copy-phone-clipboard" class="btn btn-primary" type="button" hidden>复制</button>
             </div>
-            <textarea id="phone-clipboard-result" class="phone-clipboard-text" rows="1" hidden></textarea>
+            <div class="field-clearable">
+              <textarea id="phone-clipboard-result" class="phone-clipboard-text" rows="1" hidden></textarea>
+              <button id="clear-phone-clipboard-result" class="field-clear-btn" type="button" data-tip="清空" aria-label="清空" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 10.5858L16.9497 5.63604L18.364 7.05025L13.4142 12L18.364 16.9497L16.9497 18.364L12 13.4142L7.05025 18.364L5.63604 16.9497L10.5858 12L5.63604 7.05025L7.05025 5.63604L12 10.5858Z"></path></svg>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -304,23 +311,32 @@
 
     <!-- 设置 -->
     <div id="settings" class="tab-content">
-      <div class="card">
-        <div class="form-group">
-          <label for="adb-path">
-            ADB 路径：
-          </label>
-          <div class="path-picker">
-            <input type="text" id="adb-path" placeholder="请输入 ADB 可执行文件的路径">
-            <button id="select-adb-path" class="btn btn-primary" type="button">选择文件</button>
+      <div class="sub-tab-buttons" role="tablist">
+        <button type="button" class="sub-tab-button active" data-settings-tab="basic">基础设置</button>
+        <button type="button" class="sub-tab-button" data-settings-tab="wireless">无线连接</button>
+      </div>
+
+      <div id="settings-basic" class="sub-tab-content active">
+        <div class="card">
+          <h3>ADB 环境</h3>
+          <div class="form-group">
+            <div class="path-picker">
+              <div class="field-clearable">
+                <input type="text" id="adb-path" placeholder="请输入 ADB 可执行文件的路径" aria-label="ADB 路径">
+                <button id="clear-adb-path" class="field-clear-btn" type="button" data-tip="清空" aria-label="清空" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 10.5858L16.9497 5.63604L18.364 7.05025L13.4142 12L18.364 16.9497L16.9497 18.364L12 13.4142L7.05025 18.364L5.63604 16.9497L10.5858 12L5.63604 7.05025L7.05025 5.63604L12 10.5858Z"></path></svg>
+                </button>
+              </div>
+              <button id="select-adb-path" class="btn btn-primary" type="button">选择文件</button>
+            </div>
+          </div>
+          <div id="adb-status" class="alert alert-warning">
+            正在检查 ADB 环境...
           </div>
         </div>
 
-        <div id="adb-status" class="alert alert-warning">
-          正在检查 ADB 环境...
-        </div>
-
-        <div class="form-group">
-          <label>YADB 安装：</label>
+        <div class="card">
+          <h3>YADB 安装</h3>
           <p>用于剪贴板、输入到手机，以及 Android 11 及更早的防截屏截图。</p>
           <div id="yadb-status" class="alert alert-warning">没有找到已连接的设备。</div>
           <div class="action-row">
@@ -328,10 +344,9 @@
             <button id="remove-yadb" class="btn btn-danger" type="button">卸载</button>
           </div>
         </div>
-
       </div>
 
-      <div id="wireless">
+      <div id="wireless" class="sub-tab-content">
         <div class="card">
           <div class="section-header">
             <h3>无线设备</h3>
@@ -357,9 +372,28 @@
 
 <div id="yadb-download-modal" class="app-modal" hidden>
   <div class="app-modal-backdrop" data-yadb-dismiss></div>
-  <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="yadb-download-title">
+  <div class="app-modal-dialog app-modal-dialog-guide" role="dialog" aria-modal="true" aria-labelledby="yadb-download-title">
     <h3 id="yadb-download-title">下载 YADB</h3>
-    <p>将下载开源项目 <button type="button" class="yadb-repo-link" id="yadb-repo-link" data-repo="https://github.com/ysbing/YADB">https://github.com/ysbing/YADB</button> 编译的 v<span data-yadb-version></span> Release 二进制文件，该文件用于剪贴板、输入到手机，以及 Android 11 及更早的防截屏截图。若因网络问题无法从 GitHub 下载，会改用 jsDelivr 镜像。安装前会核对 SHA-256，与官方 v<span data-yadb-version></span> 不一致则不会安装。</p>
+    <p class="modal-intro">安装后即可在当前设备使用剪贴板同步、输入到手机，以及 Android 11 及更早的防截屏截图。</p>
+    <div class="modal-info-box">
+      <div class="modal-info-row">
+        <span class="modal-info-label">开源项目</span>
+        <span class="modal-info-val">
+          <button type="button" class="yadb-repo-link" id="yadb-repo-link" data-repo="https://github.com/ysbing/YADB" data-tip="在浏览器中打开">https://github.com/ysbing/YADB</button>
+        </span>
+      </div>
+      <div class="modal-info-row">
+        <span class="modal-info-label">目标版本</span>
+        <span class="modal-info-val"><code class="modal-code">v<span data-yadb-version></span></code></span>
+      </div>
+      <div class="modal-info-row">
+        <span class="modal-info-label">下载通道</span>
+        <span class="modal-info-val">GitHub Release 与 jsDelivr 并发择优</span>
+      </div>
+    </div>
+    <div class="modal-security-tip">
+      安全校验：安装前会核对官方 <code class="modal-code">v<span data-yadb-version></span></code> 的 <code class="modal-code">SHA-256</code> 摘要，不一致将拒绝安装。
+    </div>
     <div class="app-modal-actions">
       <button type="button" class="btn app-modal-cancel" id="yadb-download-cancel">取消</button>
       <button type="button" class="btn btn-primary" id="yadb-download-confirm">下载并安装</button>
