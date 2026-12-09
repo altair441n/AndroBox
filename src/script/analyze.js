@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const AdmZip = require('adm-zip');
 const {parseApkPackage, collectApkAbis, readIconBytes} = require('./apk-manifest.js');
+const {assertAuthorizedPath} = require('./path-guard');
 const {
   getTempDir,
   extractZipArchive,
@@ -312,6 +313,15 @@ function formatAbis(abis) {
 
 // 分析 APK 并显示信息的公共函数
 function analyzeApk(apkPath, sourceButton) {
+  let safeApkPath;
+  try {
+    safeApkPath = assertAuthorizedPath('apk-analyze', apkPath, {
+      message: 'APK 路径未经用户选择或不在允许范围内'
+    });
+  } catch (error) {
+    return Promise.reject(error);
+  }
+
   // 清空本页错误区
   const apkCard = document.querySelector('#analyze-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
@@ -331,14 +341,14 @@ function analyzeApk(apkPath, sourceButton) {
 
   // 解析含同步 AdmZip，先让出两帧让转圈画上
   return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    .then(() => getApkInfo(apkPath))
+    .then(() => getApkInfo(safeApkPath))
     .then(info => {
       removeLoading(apkCard);
       setBusy(busyBtn, false);
       if (selectBtn) selectBtn.disabled = false;
       if (reanalyzeBtn) {
         reanalyzeBtn.disabled = false;
-        reanalyzeBtn.dataset.apkPath = apkPath;
+        reanalyzeBtn.dataset.apkPath = safeApkPath;
       }
 
       // 显示 APK 基本信息

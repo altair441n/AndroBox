@@ -8,7 +8,9 @@ const {
   formatHash,
   isHexDigest,
   pathExists,
-  collectApkFiles
+  collectApkFiles,
+  parsePathsFromShellConfig,
+  collectPathsFromShellConfigs
 } = require('../src/script/utils');
 
 describe('utils helpers', () => {
@@ -39,5 +41,44 @@ describe('utils helpers', () => {
     assert.deepEqual(files, [apk]);
 
     await fsp.rm(dir, {recursive: true, force: true});
+  });
+
+  it('parses static PATH entries from shell configs without executing commands', () => {
+    const config = [
+      '# comment line',
+      'export ANDROID_HOME=~/Library/Android/sdk',
+      'export PATH="$ANDROID_HOME/platform-tools:/opt/homebrew/bin:$PATH" # trailing comment',
+      'export PATH="/custom/tools:$(touch /tmp/should_not_run):$PATH"',
+      'path=(/usr/local/bin "$HOME/.local/bin" $path)',
+      'export PATH=""',
+      'PATH=/'
+    ].join('\n');
+
+    const paths = parsePathsFromShellConfig(config, {
+      homeDir: '/Users/tester',
+      vars: {HOME: '/Users/tester'}
+    });
+
+    assert.deepEqual(paths, [
+      '/Users/tester/Library/Android/sdk/platform-tools',
+      '/opt/homebrew/bin',
+      '/custom/tools',
+      '/usr/local/bin',
+      '/Users/tester/.local/bin'
+    ]);
+  });
+
+  it('reads shell config files in startup order and shares parsed variables', async () => {
+    const fakeHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'androbox-home-'));
+    try {
+      await fsp.writeFile(path.join(fakeHome, '.zprofile'), 'export ANDROID_SDK_ROOT="$HOME/Android/sdk"\n');
+      await fsp.writeFile(path.join(fakeHome, '.zshrc'), 'export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"\n');
+
+      const paths = await collectPathsFromShellConfigs('darwin', fakeHome);
+      assert.ok(paths.includes(path.join(fakeHome, 'Android', 'sdk', 'platform-tools')));
+      assert.ok(paths.includes(path.join(fakeHome, 'Android', 'sdk', 'cmdline-tools', 'latest', 'bin')));
+    } finally {
+      await fsp.rm(fakeHome, {recursive: true, force: true});
+    }
   });
 });

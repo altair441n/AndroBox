@@ -982,14 +982,15 @@ function enterPhoneTextQuietly(action, doneMessage) {
 function bindEvents() {
   // 处理安装 APK 文件选择
   document.getElementById('select-install-apk').addEventListener('click', function () {
-    const result = utools.showOpenDialog({
-      title: '选择 APK 文件',
-      filters: [{name: 'APK 文件', extensions: ['apk', 'apks', 'apkm', 'xapk']}],
-      properties: ['openFile']
-    });
+    let apkPath;
+    try {
+      apkPath = services.pickApkFile('install');
+    } catch (error) {
+      services.showToast(error.message || '当前环境无法选择文件');
+      return;
+    }
 
-    if (result && result.length > 0) {
-      const apkPath = result[0];
+    if (apkPath) {
       prepareSelectedApk('install', apkPath);
       services.installApk(apkPath, document.getElementById('select-install-apk'));
     }
@@ -1004,14 +1005,15 @@ function bindEvents() {
 
   // 处理分析 APK 文件选择
   document.getElementById('select-analyze-apk').addEventListener('click', function () {
-    const result = utools.showOpenDialog({
-      title: '选择 APK 文件',
-      filters: [{name: 'APK 文件', extensions: ['apk', 'apks', 'apkm', 'xapk']}],
-      properties: ['openFile']
-    });
+    let apkPath;
+    try {
+      apkPath = services.pickApkFile('analyze');
+    } catch (error) {
+      services.showToast(error.message || '当前环境无法选择文件');
+      return;
+    }
 
-    if (result && result.length > 0) {
-      const apkPath = result[0];
+    if (apkPath) {
       prepareSelectedApk('analyze', apkPath);
       services.analyzeApk(apkPath, document.getElementById('select-analyze-apk'));
     }
@@ -1133,8 +1135,8 @@ function bindEvents() {
     });
   });
 
-  // 监听插件进入事件
-  utools.onPluginEnter(({code, type, payload}) => {
+  // 监听插件进入事件（经 preload 校验并登记文件指令路径）
+  services.onPluginEnter(({code, type, payload}) => {
     const quietEnter = (type === 'over' && (code === 'send_to_phone' || code === 'type_to_phone'))
       || code === 'phone_clipboard'
       || (code === 'upload_to_phone' && type === 'files');
@@ -1148,9 +1150,9 @@ function bindEvents() {
     initIconObservers();
     if (isWirelessTabActive()) startWirelessPolling();
     services.applyDarkMode();
-    if (code === 'install_apk' && type === 'files') {
+    if (code === 'install_apk' && type === 'files' && payload && payload[0] && payload[0].path) {
       enterInstallApk(payload[0].path);
-    } else if (code === 'analyze_apk' && type === 'files') {
+    } else if (code === 'analyze_apk' && type === 'files' && payload && payload[0] && payload[0].path) {
       const apkPath = payload[0].path;
       prepareSelectedApk('analyze', apkPath);
       enterFeature('analyze-apk', () =>
@@ -1337,16 +1339,13 @@ function copyScreenshotImage() {
 function saveScreenshotImage() {
   const button = document.getElementById('screenshot-save');
   if (!currentScreenshotBase64) return;
-  if (typeof utools === 'undefined' || typeof utools.showSaveDialog !== 'function') {
-    services.showToast('当前环境无法选择保存位置');
+  let savePath;
+  try {
+    savePath = services.pickScreenshotSavePath();
+  } catch (error) {
+    services.showToast(error.message || '当前环境无法选择保存位置');
     return;
   }
-  const savePath = utools.showSaveDialog({
-    title: '保存截图',
-    defaultPath: services.defaultScreenshotFileName(),
-    buttonLabel: '保存',
-    filters: [{name: 'PNG 图片', extensions: ['png']}]
-  });
   if (!savePath) return;
   return runBusy(button, async () => {
     try {
@@ -1547,16 +1546,13 @@ function resumeRecordingAfterEnter() {
 
 function saveScreenRecordFile() {
   if (!recordReadyPath) return;
-  if (typeof utools === 'undefined' || typeof utools.showSaveDialog !== 'function') {
-    services.showToast('当前环境无法选择保存位置');
+  let savePath;
+  try {
+    savePath = services.pickScreenRecordSavePath();
+  } catch (error) {
+    services.showToast(error.message || '当前环境无法选择保存位置');
     return;
   }
-  const savePath = utools.showSaveDialog({
-    title: '保存录屏',
-    defaultPath: services.defaultScreenRecordFileName(),
-    buttonLabel: '保存',
-    filters: [{name: 'MP4 视频', extensions: ['mp4']}]
-  });
   if (!savePath) return;
   const button = document.getElementById('screen-record-save');
   return runBusy(button, async () => {

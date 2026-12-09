@@ -15,6 +15,7 @@ const {
 } = require('./utils.js');
 const {resolveTargetDeviceId} = require('./device.js');
 const {getApkInfo} = require('./analyze');
+const {authorizePath, assertAuthorizedPath} = require('./path-guard');
 
 const ABI_SPLIT_TOKENS = ['arm64_v8a', 'armeabi_v7a', 'armeabi', 'x86_64', 'x86'];
 const DENSITY_SPLIT_TOKENS = ['ldpi', 'mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi', 'tvdpi', 'anydpi', 'nodpi'];
@@ -376,6 +377,15 @@ function markPairBusy(sourceButton, otherButton, busy) {
 
 // 处理安装 APK 的 UI 逻辑
 function installApk(filePath, sourceButton) {
+  let safeFilePath;
+  try {
+    safeFilePath = assertAuthorizedPath('apk-install', filePath, {
+      message: 'APK 路径未经用户选择或不在允许范围内'
+    });
+  } catch (error) {
+    return Promise.reject(error);
+  }
+
   // 清空本页错误区
   const apkCard = document.querySelector('#install-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
@@ -394,7 +404,7 @@ function installApk(filePath, sourceButton) {
   showLoading(apkCard, '正在安装 APK...');
 
   // 提取文件扩展名
-  const filename = filePath.split(/[\\/]/).pop();
+  const filename = safeFilePath.split(/[\\/]/).pop();
   const extension = filename.toLowerCase().split('.').pop();
 
   // 获取安装选项
@@ -404,13 +414,13 @@ function installApk(filePath, sourceButton) {
     .then(deviceId => {
       switch (extension) {
         case 'apk':
-          return installApkFile(deviceId, filePath, installOptions);
+          return installApkFile(deviceId, safeFilePath, installOptions);
         case 'apks':
-          return installApksFile(deviceId, filePath, installOptions);
+          return installApksFile(deviceId, safeFilePath, installOptions);
         case 'apkm':
-          return installApkmFile(deviceId, filePath, installOptions);
+          return installApkmFile(deviceId, safeFilePath, installOptions);
         case 'xapk':
-          return installXapkFile(deviceId, filePath, installOptions);
+          return installXapkFile(deviceId, safeFilePath, installOptions);
         default:
           throw new Error(`不支持的文件格式: ${extension}`);
       }
@@ -419,7 +429,7 @@ function installApk(filePath, sourceButton) {
       // 移除加载提示
       removeLoading(apkCard);
       markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
-      if (reinstallBtn) reinstallBtn.dataset.apkPath = filePath;
+      if (reinstallBtn) reinstallBtn.dataset.apkPath = safeFilePath;
 
       // 根据结果显示提示或错误
       if (result.includes('Success') || result.includes('成功')) {
@@ -469,8 +479,13 @@ async function openAppOnDevice(deviceId, packageName) {
 
 // 初始化单个拖放区域
 function initDropZone(dropZoneId, callback) {
+  const scope = dropZoneId === 'install-drop-zone'
+    ? 'apk-install'
+    : dropZoneId === 'analyze-drop-zone'
+      ? 'apk-analyze'
+      : null;
   const dropZone = document.getElementById(dropZoneId);
-  if (!dropZone) return;
+  if (!dropZone || !scope) return;
 
   // 拖动进入区域事件
   dropZone.addEventListener('dragenter', (e) => {
@@ -498,19 +513,28 @@ function initDropZone(dropZoneId, callback) {
     e.preventDefault();
     e.stopPropagation();
     dropZone.classList.remove('drop-zone-hover');
+    if (typeof Event !== 'undefined' && e instanceof Event && !e.isTrusted) return;
 
-    const files = e.dataTransfer.files;
-    if (files.length > 0) {
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (files && files.length > 0) {
       const file = files[0];
       // 检查是否为支持的文件类型
-      const filePath = file.path;
+      const filePath = file && file.path;
+      if (!filePath) return;
       const fileExt = path.extname(filePath).toLowerCase();
 
       // 检查是否为支持的文件类型
       if (['.apk', '.apks', '.apkm', '.xapk'].includes(fileExt)) {
+        let safePath;
+        try {
+          safePath = authorizePath(scope, filePath);
+        } catch (error) {
+          showToast(error.message || '无效的文件路径');
+          return;
+        }
         // 传递文件路径和类型（不带点的扩展名）
         const extType = fileExt.substring(1); // 移除开头的点
-        callback(filePath, extType);
+        callback(safePath, extType);
       } else {
         showToast('仅支持 .apk、.apks、.apkm 和 .xapk 文件类型');
       }

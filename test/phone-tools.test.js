@@ -6,10 +6,13 @@ const os = require('os');
 const {
   buildScreenRecordArgs,
   explainScreenRecordError,
+  pickScreenshotSavePath,
+  saveScreenshotPng,
   saveScreenRecord,
   SCREEN_RECORD_BIT_RATE,
   SCREEN_RECORD_TIME_LIMIT_SEC
 } = require('../src/script/phone-tools');
+const {clearAuthorizedPaths, isAuthorizedPath} = require('../src/script/path-guard');
 
 describe('screen record command', () => {
   it('uses Android Studio defaults and the 180 second cap', () => {
@@ -37,5 +40,38 @@ describe('screen record command', () => {
     await assert.rejects(() => saveScreenRecord(source, dest), /没有可保存的录屏/);
     await assert.equal(await fsp.access(dest).then(() => true, () => false), false);
     await fsp.rm(dir, {recursive: true, force: true});
+  });
+
+  it('only writes screenshots to paths returned by save dialog and consumes the grant', async () => {
+    clearAuthorizedPaths();
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'androbox-shot-'));
+    const arbitrary = path.join(dir, 'arbitrary.png');
+    const pickedRaw = path.join(dir, 'picked');
+    const expected = `${pickedRaw}.png`;
+    const pngBase64 = Buffer.from('fake-png').toString('base64');
+    const prevUtools = global.utools;
+
+    try {
+      await assert.rejects(() => saveScreenshotPng(pngBase64, arbitrary), /保存路径未经用户选择/);
+      await assert.rejects(() => saveScreenshotPng(pngBase64, '/'), /不允许操作根目录/);
+
+      global.utools = {
+        showSaveDialog: () => pickedRaw
+      };
+      const chosen = pickScreenshotSavePath();
+      assert.equal(chosen, path.resolve(expected));
+
+      const saved = await saveScreenshotPng(pngBase64, chosen);
+      assert.equal(saved, path.resolve(expected));
+      assert.equal(await fsp.readFile(saved, 'utf8'), 'fake-png');
+      assert.equal(isAuthorizedPath('saved-file', saved), true);
+
+      // 一次保存后收回写入授权，防止重复写入
+      await assert.rejects(() => saveScreenshotPng(pngBase64, chosen), /保存路径未经用户选择/);
+    } finally {
+      global.utools = prevUtools;
+      clearAuthorizedPaths();
+      await fsp.rm(dir, {recursive: true, force: true});
+    }
   });
 });

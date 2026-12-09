@@ -5,6 +5,7 @@ const {getAdbPath, getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./setti
 const {execAdb, withDevice, formatAdbError} = require('./adb');
 const {resolveTargetDeviceId} = require('./device');
 const {getTempDir} = require('./utils');
+const {authorizePath, assertAuthorizedPath, isInsideDir, normalizeLocalPath} = require('./path-guard');
 
 const ADB_SCREENSHOT_REMOTE = '/data/local/tmp/androbox_screenshot.png';
 const YADB_SCREENSHOT_REMOTE = '/data/local/tmp/yadb_screenshot.png';
@@ -89,14 +90,38 @@ async function captureYadbScreenshot(deviceId = null) {
   return pullScreenshotBase64(targetDeviceId, YADB_SCREENSHOT_REMOTE);
 }
 
+function pickScreenshotSavePath() {
+  if (typeof utools === 'undefined' || typeof utools.showSaveDialog !== 'function') {
+    throw new Error('当前环境无法选择保存位置');
+  }
+  let savePath = utools.showSaveDialog({
+    title: '保存截图',
+    defaultPath: defaultScreenshotFileName(),
+    buttonLabel: '保存',
+    filters: [{name: 'PNG 图片', extensions: ['png']}]
+  });
+  if (!savePath) return null;
+  savePath = String(savePath).trim();
+  if (!savePath) return null;
+  savePath = normalizeLocalPath(savePath);
+  if (!path.extname(savePath)) savePath += '.png';
+  return authorizePath('save-screenshot', savePath);
+}
+
 async function saveScreenshotPng(base64, localPath) {
   const bytes = Buffer.from(String(base64 || ''), 'base64');
   if (!bytes.length) throw new Error('没有可保存的截图');
   let target = String(localPath || '').trim();
   if (!target) throw new Error('没有选择保存位置');
+  target = normalizeLocalPath(target);
   if (!path.extname(target)) target += '.png';
+  target = assertAuthorizedPath('save-screenshot', target, {
+    consume: true,
+    message: '保存路径未经用户选择'
+  });
   await fsp.mkdir(path.dirname(target), {recursive: true});
   await fsp.writeFile(target, bytes);
+  authorizePath('saved-file', target);
   return target;
 }
 
@@ -275,20 +300,48 @@ function finishScreenRecord(stopRequested = false) {
   return activeRecording.finishPromise;
 }
 
+function pickScreenRecordSavePath() {
+  if (typeof utools === 'undefined' || typeof utools.showSaveDialog !== 'function') {
+    throw new Error('当前环境无法选择保存位置');
+  }
+  let savePath = utools.showSaveDialog({
+    title: '保存录屏',
+    defaultPath: defaultScreenRecordFileName(),
+    buttonLabel: '保存',
+    filters: [{name: 'MP4 视频', extensions: ['mp4']}]
+  });
+  if (!savePath) return null;
+  savePath = String(savePath).trim();
+  if (!savePath) return null;
+  savePath = normalizeLocalPath(savePath);
+  if (!path.extname(savePath)) savePath += '.mp4';
+  return authorizePath('save-record', savePath);
+}
+
 async function readScreenRecord(localPath) {
   const target = String(localPath || '');
-  if (!target || target !== lastRecordingPath) throw new Error('没有可播放的录屏');
+  if (!target || target !== lastRecordingPath || !isInsideDir(target, getTempDir())) {
+    throw new Error('没有可播放的录屏');
+  }
   return fsp.readFile(target);
 }
 
 async function saveScreenRecord(sourcePath, destPath) {
   const source = String(sourcePath || '').trim();
   let target = String(destPath || '').trim();
-  if (!source || source !== lastRecordingPath) throw new Error('没有可保存的录屏');
+  if (!source || source !== lastRecordingPath || !isInsideDir(source, getTempDir())) {
+    throw new Error('没有可保存的录屏');
+  }
   if (!target) throw new Error('没有选择保存位置');
+  target = normalizeLocalPath(target);
   if (!path.extname(target)) target += '.mp4';
+  target = assertAuthorizedPath('save-record', target, {
+    consume: true,
+    message: '保存路径未经用户选择'
+  });
   await fsp.mkdir(path.dirname(target), {recursive: true});
   await fsp.copyFile(source, target);
+  authorizePath('saved-file', target);
   return target;
 }
 
@@ -296,6 +349,7 @@ module.exports = {
   defaultScreenshotFileName,
   captureAdbScreenshot,
   captureYadbScreenshot,
+  pickScreenshotSavePath,
   saveScreenshotPng,
   buildScreenRecordArgs,
   explainScreenRecordError,
@@ -305,6 +359,7 @@ module.exports = {
   startScreenRecord,
   screenRecordStatus,
   finishScreenRecord,
+  pickScreenRecordSavePath,
   readScreenRecord,
   saveScreenRecord
 };

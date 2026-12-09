@@ -5,6 +5,7 @@ const {getCachedConfig, loadConfig, saveConfig} = require('./settings');
 const {getDeviceSnapshot, resolveTargetDeviceId} = require('./device');
 const {showLoading, removeLoading, showToast, runBusy} = require('./utils');
 const {refreshTip, bindAppTips} = require('./tip');
+const {consumeAuthorizedPaths, isRootPath} = require('./path-guard');
 
 const DEFAULT_REMOTE_DIR = '/sdcard';
 const PHONE_DOWNLOAD_DIR = '/sdcard/Download';
@@ -521,13 +522,16 @@ async function uploadToPhoneDownload(localPaths) {
     .map(item => String(item || '').trim())
     .filter(Boolean);
   if (!paths.length) throw new Error('没有可上传的文件');
+  const safePaths = consumeAuthorizedPaths('upload-phone', paths, {
+    message: '上传路径未经用户选择或不在允许范围内'
+  });
 
   const deviceId = await resolveTargetDeviceId();
   await ensureRemoteDir(deviceId, PHONE_DOWNLOAD_DIR);
   const listed = await listRemoteFiles(deviceId, PHONE_DOWNLOAD_DIR, {refresh: true});
   const existing = (listed.entries || []).map(entry => entry.name);
   const items = [];
-  for (const localPath of paths) {
+  for (const localPath of safePaths) {
     let directory = false;
     try {
       directory = (await fsp.stat(localPath)).isDirectory();
@@ -1100,7 +1104,9 @@ function mountFileManager() {
       title: '选择保存到电脑的位置',
       properties: ['openDirectory', 'createDirectory']
     });
-    return result && result[0] ? result[0] : null;
+    const picked = result && result[0] ? result[0] : null;
+    if (picked && isRootPath(picked)) throw new Error('不允许保存到根目录');
+    return picked;
   }
 
   function pickLocalFiles() {
@@ -1109,7 +1115,7 @@ function mountFileManager() {
       title: '选择要复制到手机的文件或文件夹',
       properties: ['openFile', 'openDirectory', 'multiSelections']
     });
-    return result || [];
+    return (result || []).filter(item => !isRootPath(item));
   }
 
   function closeFileMenu() {
