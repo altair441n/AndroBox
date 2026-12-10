@@ -113,6 +113,14 @@ function onPluginEnter(handler) {
   });
 }
 
+function subInputBlur() {
+  if (typeof utools !== 'undefined' && typeof utools.subInputBlur === 'function') {
+    utools.subInputBlur();
+    return true;
+  }
+  return false;
+}
+
 async function guardedPathExists(filePath) {
   if (!pathGuard.isAuthorizedPath('saved-file', filePath, {allowPluginTempDir: true})) {
     return false;
@@ -127,6 +135,7 @@ window.services = {
   getPlatform: utils.getPlatform,
   pathExists: guardedPathExists,
   onPluginEnter,
+  subInputBlur,
   pickApkFile,
   pickExecutableFile,
   resolveDroppedApkFile,

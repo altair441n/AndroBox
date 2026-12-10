@@ -212,7 +212,7 @@
     if (!document.getElementById('files')) return;
     mountFileManager.done = true;
 
-    const {showLoading, showToast, runBusy} = ui;
+    const {showLoading, showToast, runBusy, openModal, registerEscapeHandler, blurSubInput, focusOverlaySurface} = ui;
     const refreshTip = () => {
       if (tip && typeof tip.refreshTip === 'function') tip.refreshTip();
     };
@@ -330,7 +330,7 @@
       if (message) message.textContent = `将创建在 ${uploadDirectory()}`;
       input.value = '';
       confirm.disabled = true;
-      modal.hidden = false;
+      openModal(modal);
       requestAnimationFrame(() => input.focus());
     }
 
@@ -346,7 +346,7 @@
       message.textContent = selected.entry.kind === 'dir'
         ? `确定删除文件夹「${selected.entry.name}」吗？里面的内容会一起删除，且无法恢复。`
         : `确定删除「${selected.entry.name}」吗？删除后无法恢复。`;
-      modal.hidden = false;
+      openModal(modal);
       requestAnimationFrame(() => {
         const cancel = document.getElementById('file-delete-cancel');
         if (cancel) cancel.focus();
@@ -751,6 +751,8 @@
       const top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8));
       menu.style.left = `${left}px`;
       menu.style.top = `${top}px`;
+      blurSubInput();
+      focusOverlaySurface(menu);
     }
 
     function copyPlainText(text) {
@@ -837,7 +839,7 @@
       text.textContent = message;
       if (heading) heading.textContent = title || '上传';
       if (replace) replace.textContent = actionLabel || '覆盖';
-      modal.hidden = false;
+      openModal(modal);
       return new Promise(resolve => {
         fileBrowser.uploadResolve = resolve;
         requestAnimationFrame(() => {
@@ -1030,8 +1032,8 @@
       });
       mkdirInput.addEventListener('keydown', event => {
         if (event.key === 'Enter' && !mkdirConfirm.disabled) mkdirConfirm.click();
-        if (event.key === 'Escape') closeFileMkdirModal();
       });
+      registerEscapeHandler('file-mkdir-modal', closeFileMkdirModal);
       document.getElementById('file-mkdir-cancel').addEventListener('click', closeFileMkdirModal);
       mkdirModal.querySelector('[data-mkdir-dismiss]').addEventListener('click', closeFileMkdirModal);
       mkdirConfirm.addEventListener('click', () => {
@@ -1067,9 +1069,7 @@
 
     const uploadModal = document.getElementById('file-upload-modal');
     if (uploadModal) {
-      uploadModal.addEventListener('keydown', event => {
-        if (event.key === 'Escape') closeUploadConflictModal(null);
-      });
+      registerEscapeHandler('file-upload-modal', () => closeUploadConflictModal(null));
       document.getElementById('file-upload-cancel').addEventListener('click', () => closeUploadConflictModal(null));
       document.getElementById('file-upload-copy').addEventListener('click', () => closeUploadConflictModal('copy'));
       document.getElementById('file-upload-replace').addEventListener('click', () => closeUploadConflictModal('replace'));
@@ -1079,9 +1079,7 @@
     document.getElementById('file-delete').addEventListener('click', openFileDeleteModal);
     const deleteModal = document.getElementById('file-delete-modal');
     if (deleteModal) {
-      deleteModal.addEventListener('keydown', event => {
-        if (event.key === 'Escape') closeFileDeleteModal();
-      });
+      registerEscapeHandler('file-delete-modal', closeFileDeleteModal);
       document.getElementById('file-delete-cancel').addEventListener('click', closeFileDeleteModal);
       deleteModal.querySelector('[data-file-delete-dismiss]').addEventListener('click', closeFileDeleteModal);
       document.getElementById('file-delete-confirm').addEventListener('click', () => {
@@ -1153,10 +1151,7 @@
         if (fileMenu.hidden || fileMenu.contains(event.target)) return;
         closeFileMenu();
       });
-      document.addEventListener('keydown', event => {
-        if (fileMenu.hidden || event.key !== 'Escape') return;
-        closeFileMenu();
-      });
+      registerEscapeHandler('file-context-menu', closeFileMenu);
     }
 
     syncHandler = syncFileDevices;

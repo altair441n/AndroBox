@@ -495,7 +495,7 @@ function openPairModal(context) {
   const confirm = document.getElementById('wireless-pair-confirm');
   input.value = '';
   confirm.disabled = true;
-  modal.hidden = false;
+  ui.openModal(modal);
   requestAnimationFrame(() => input.focus());
 }
 
@@ -533,8 +533,8 @@ function initPairModal() {
   });
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !confirm.disabled) confirm.click();
-    if (event.key === 'Escape') closePairModal();
   });
+  ui.registerEscapeHandler('wireless-pair-modal', closePairModal);
   document.getElementById('wireless-pair-cancel').addEventListener('click', closePairModal);
   modal.querySelector('[data-pair-dismiss]').addEventListener('click', closePairModal);
   confirm.addEventListener('click', () => {
@@ -587,24 +587,22 @@ function confirmYadbDownload() {
   const cancel = document.getElementById('yadb-download-cancel');
   const dismiss = modal.querySelector('[data-yadb-dismiss]');
   return new Promise((resolve) => {
+    let unregisterEscape = () => {};
     const finish = (ok) => {
       modal.hidden = true;
       confirm.removeEventListener('click', onConfirm);
       cancel.removeEventListener('click', onCancel);
       dismiss.removeEventListener('click', onCancel);
-      document.removeEventListener('keydown', onKey);
+      unregisterEscape();
       resolve(ok);
     };
     const onConfirm = () => finish(true);
     const onCancel = () => finish(false);
-    const onKey = (event) => {
-      if (event.key === 'Escape') onCancel();
-    };
     confirm.addEventListener('click', onConfirm);
     cancel.addEventListener('click', onCancel);
     dismiss.addEventListener('click', onCancel);
-    document.addEventListener('keydown', onKey);
-    modal.hidden = false;
+    unregisterEscape = ui.registerEscapeHandler('yadb-download-modal', onCancel);
+    ui.openModal(modal);
   });
 }
 
@@ -634,7 +632,7 @@ function openDeleteModal(item) {
   const copy = deleteModalCopy(item);
   document.getElementById('wireless-delete-title').textContent = copy.title;
   document.getElementById('wireless-delete-message').textContent = copy.message;
-  document.getElementById('wireless-delete-modal').hidden = false;
+  ui.openModal('wireless-delete-modal');
   requestAnimationFrame(() => {
     const cancelBtn = document.getElementById('wireless-delete-cancel');
     if (cancelBtn) cancelBtn.focus();
@@ -664,9 +662,7 @@ function initDeleteModal() {
   const confirm = document.getElementById('wireless-delete-confirm');
   document.getElementById('wireless-delete-cancel').addEventListener('click', closeDeleteModal);
   modal.querySelector('[data-delete-dismiss]').addEventListener('click', closeDeleteModal);
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && isDeleteModalOpen()) closeDeleteModal();
-  });
+  ui.registerEscapeHandler('wireless-delete-modal', closeDeleteModal);
   confirm.addEventListener('click', () => {
     if (!deleteModalContext) return;
     const context = deleteModalContext;

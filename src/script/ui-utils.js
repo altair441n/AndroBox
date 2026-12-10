@@ -158,6 +158,112 @@
       .finally(() => buttons.forEach(btn => setBusy(btn, false)));
   }
 
+  function blurSubInput() {
+    if (global.services && typeof global.services.subInputBlur === 'function') {
+      global.services.subInputBlur();
+      return;
+    }
+    if (typeof utools !== 'undefined' && typeof utools.subInputBlur === 'function') {
+      utools.subInputBlur();
+    }
+  }
+
+  function focusOverlaySurface(element) {
+    if (!element) return;
+    if (!element.hasAttribute('tabindex')) {
+      element.setAttribute('tabindex', '-1');
+    }
+    if (typeof element.focus === 'function') {
+      element.focus({preventScroll: true});
+    }
+  }
+
+  function openModal(modalOrId) {
+    const el = typeof modalOrId === 'string' ? document.getElementById(modalOrId) : modalOrId;
+    if (!el) return null;
+    el.hidden = false;
+    blurSubInput();
+    focusOverlaySurface(el.querySelector('.app-modal-dialog') || el);
+    return el;
+  }
+
+  const escapeHandlers = new Map();
+  let escapeGuardBound = false;
+  let escConsumed = false;
+
+  function isEscapeKey(event) {
+    return Boolean(event && (event.key === 'Escape' || event.keyCode === 27));
+  }
+
+  function stopKeyEvent(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  }
+
+  function consumeEscapeEvent(event) {
+    escConsumed = true;
+    stopKeyEvent(event);
+  }
+
+  function findActiveEscapeHandler() {
+    const openModalEl = document.querySelector('.app-modal:not([hidden])');
+    if (openModalEl && escapeHandlers.has(openModalEl.id)) {
+      return escapeHandlers.get(openModalEl.id);
+    }
+    for (const [id, handler] of escapeHandlers.entries()) {
+      const el = document.getElementById(id);
+      if (el && !el.hidden) return handler;
+    }
+    return null;
+  }
+
+  // 在 window 捕获阶段截断弹窗/浮层打开时的 Escape（含长按 repeat 与配套 keyup），避免透传给 uTools 关闭插件
+  function ensureEscapeGuard() {
+    if (escapeGuardBound) return;
+    escapeGuardBound = true;
+
+    global.addEventListener('keydown', event => {
+      if (!isEscapeKey(event)) return;
+      if (event.isComposing || event.keyCode === 229) return;
+
+      if (escConsumed) {
+        if (event.repeat) {
+          stopKeyEvent(event);
+          return;
+        }
+        escConsumed = false;
+      }
+
+      const handler = findActiveEscapeHandler();
+      if (!handler) return;
+
+      consumeEscapeEvent(event);
+      handler(event);
+    }, true);
+
+    global.addEventListener('keyup', event => {
+      if (!escConsumed || !isEscapeKey(event)) return;
+      escConsumed = false;
+      stopKeyEvent(event);
+    }, true);
+
+    global.addEventListener('blur', () => {
+      escConsumed = false;
+    });
+  }
+
+  function registerEscapeHandler(id, handler) {
+    if (!id || typeof handler !== 'function') return () => {};
+    ensureEscapeGuard();
+    escapeHandlers.set(id, handler);
+    return () => {
+      if (escapeHandlers.get(id) === handler) {
+        escapeHandlers.delete(id);
+      }
+    };
+  }
+
   global.AndroBoxUI = {
     isDarkMode,
     applyDarkMode,
@@ -174,6 +280,10 @@
     isHexDigest,
     formatHash,
     setBusy,
-    runBusy
+    runBusy,
+    blurSubInput,
+    focusOverlaySurface,
+    openModal,
+    registerEscapeHandler
   };
 })(window);

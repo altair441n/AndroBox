@@ -1472,6 +1472,10 @@ th {
   box-shadow: var(--shadow-md);
 }
 
+.app-modal-dialog:focus {
+  outline: none;
+}
+
 .app-modal-dialog-guide {
   width: min(440px, calc(100% - 32px));
 }
@@ -1991,6 +1995,10 @@ th {
   border-radius: var(--radius);
   box-shadow: var(--shadow-md);
   color: var(--text);
+}
+
+.file-menu:focus {
+  outline: none;
 }
 
 .file-menu[hidden] {
