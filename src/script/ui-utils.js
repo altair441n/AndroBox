@@ -61,10 +61,24 @@
     loadingDiv.className = 'alert alert-warning loading-active js-loading';
     const spinner = document.createElement('div');
     spinner.className = 'loading';
+    const textSpan = document.createElement('span');
+    textSpan.className = 'js-loading-text';
+    textSpan.textContent = ` ${message}`;
     loadingDiv.appendChild(spinner);
-    loadingDiv.appendChild(document.createTextNode(` ${message}`));
+    loadingDiv.appendChild(textSpan);
     container.appendChild(loadingDiv);
     return loadingDiv;
+  }
+
+  // 原地更新加载提示文案，避免重置转圈动画
+  function updateLoading(container, message) {
+    if (!container || !message) return;
+    const textSpan = container.querySelector('.js-loading .js-loading-text');
+    if (textSpan) {
+      textSpan.textContent = ` ${message}`;
+    } else {
+      showLoading(container, message);
+    }
   }
 
   // 移除加载提示；传 container 只清该容器，否则清全部
@@ -152,6 +166,7 @@
     initTabs,
     switchToTab,
     showLoading,
+    updateLoading,
     removeLoading,
     showError,
     showToast,

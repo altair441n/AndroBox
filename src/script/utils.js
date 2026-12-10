@@ -4,7 +4,8 @@ const {promisify} = require('util');
 const execFileAsync = promisify(execFile);
 const os = require('os');
 const path = require('path');
-const fsp = require('fs').promises;
+const fs = require('fs');
+const fsp = fs.promises;
 const unzipper = require('unzipper');
 
 function escapeHtml(value) {
@@ -344,21 +345,144 @@ function getTempDir() {
   return os.tmpdir();
 }
 
-// unzipper 异步解压 APKS/APKM/XAPK；APK 内条目读取仍用 AdmZip
-async function extractZipArchive(archivePath, destDir) {
-  const absoluteDest = path.resolve(destDir);
-  await fsp.mkdir(absoluteDest, {recursive: true});
-  const directory = await unzipper.Open.file(archivePath);
-  for (const entry of directory.files || []) {
-    const entryPath = String(entry && entry.path || '').replace(/\\/g, '/');
-    if (!entryPath) continue;
-    const resolved = path.resolve(absoluteDest, entryPath);
-    const rel = path.relative(absoluteDest, resolved);
-    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-      throw new Error(`压缩包包含非法路径：${entryPath}`);
+async function createTempDir(prefix) {
+  const baseDir = getTempDir();
+  await fsp.mkdir(baseDir, {recursive: true});
+  return fsp.mkdtemp(path.join(baseDir, `${prefix}_`));
+}
+
+async function readExact(handle, buffer, position) {
+  let offset = 0;
+  while (offset < buffer.length) {
+    const {bytesRead} = await handle.read(buffer, offset, buffer.length - offset, position + offset);
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+  }
+  return offset;
+}
+
+// 反向扫描 EOCD 并校验 commentLength，避免注释或正文中偶发的 0x06054b50 误命中
+function findZipEocd(buffer) {
+  if (!buffer || buffer.length < 22) return null;
+  const earliest = Math.max(0, buffer.length - 22 - 65535);
+  for (let i = buffer.length - 22; i >= earliest; i--) {
+    if (buffer.readUInt32LE(i) !== 0x06054b50) continue;
+    const commentLength = buffer.readUInt16LE(i + 20);
+    if (i + 22 + commentLength === buffer.length) {
+      return {
+        offsetInBuffer: i,
+        centralDirOffset: buffer.readUInt32LE(i + 16),
+        commentLength
+      };
     }
   }
-  await directory.extract({path: absoluteDest, concurrency: 4});
+  return null;
+}
+
+async function findZipEocdInFile(archivePath) {
+  let handle;
+  try {
+    handle = await fsp.open(archivePath, 'r');
+    const {size} = await handle.stat();
+    if (size < 22) return null;
+    const tailLen = Math.min(size, 22 + 65535);
+    const tail = Buffer.alloc(tailLen);
+    const readBytes = await readExact(handle, tail, size - tailLen);
+    if (readBytes < 22) return null;
+    const slice = readBytes === tailLen ? tail : tail.subarray(0, readBytes);
+    const eocd = findZipEocd(slice);
+    if (!eocd) return null;
+    return {
+      size,
+      eocdOffset: size - tailLen + eocd.offsetInBuffer,
+      centralDirOffset: eocd.centralDirOffset,
+      commentLength: eocd.commentLength
+    };
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+  }
+}
+
+// unzipper 默认 tailSize 仅 80 字节，带长注释的 XAPK/APKM/APKS 会抛 FILE_ENDED；
+// 先精确找到 EOCD 偏移再传 tailSize，既支持最大 65535 字节注释，也避免误命中正文。
+async function openZipArchive(archivePath) {
+  const eocd = await findZipEocdInFile(archivePath);
+  if (!eocd) {
+    throw new Error('不是有效的 ZIP 压缩包或文件已损坏');
+  }
+  const tailSize = Math.max(22, eocd.size - eocd.eocdOffset);
+  return unzipper.Open.file(archivePath, {tailSize});
+}
+
+function resolveSafeZipEntryPath(absoluteDest, rawEntryPath) {
+  const entryPath = String(rawEntryPath || '').replace(/\\/g, '/');
+  if (!entryPath) return null;
+  const resolved = path.resolve(absoluteDest, entryPath);
+  const rel = path.relative(absoluteDest, resolved);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error(`压缩包包含非法路径：${entryPath}`);
+  }
+  return {entryPath, resolved, rel};
+}
+
+async function extractEntryToFile(entry, targetPath) {
+  await fsp.mkdir(path.dirname(targetPath), {recursive: true});
+  await new Promise((resolve, reject) => {
+    const reader = entry.stream();
+    const writer = fs.createWriteStream(targetPath);
+    let settled = false;
+    const done = (error) => {
+      if (settled) return;
+      settled = true;
+      if (error) reject(error);
+      else resolve();
+    };
+    reader.on('error', error => {
+      writer.destroy();
+      done(error);
+    });
+    writer.on('error', done);
+    writer.on('close', () => done());
+    reader.pipe(writer);
+  });
+}
+
+// unzipper 异步解压 APKS/APKM/XAPK；APK 内条目读取仍用 AdmZip
+async function extractZipArchive(archivePath, destDir, options = {}) {
+  const absoluteDest = path.resolve(destDir);
+  await fsp.mkdir(absoluteDest, {recursive: true});
+  const directory = await openZipArchive(archivePath);
+  const files = directory.files || [];
+  const selected = [];
+  const filter = typeof options.filter === 'function' ? options.filter : null;
+
+  for (const entry of files) {
+    const checked = resolveSafeZipEntryPath(absoluteDest, entry && entry.path);
+    if (!checked) continue;
+    if (!filter || filter(checked.entryPath, entry)) {
+      selected.push({entry, ...checked});
+    }
+  }
+
+  if (!filter) {
+    await directory.extract({path: absoluteDest, concurrency: 4});
+    return absoluteDest;
+  }
+
+  const concurrency = Math.max(1, Number(options.concurrency) || 4);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < selected.length) {
+      const item = selected[cursor++];
+      if (!item.rel) continue;
+      if (item.entry.type === 'Directory' || item.entryPath.endsWith('/')) {
+        await fsp.mkdir(item.resolved, {recursive: true});
+        continue;
+      }
+      await extractEntryToFile(item.entry, item.resolved);
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(concurrency, selected.length)}, worker));
   return absoluteDest;
 }
 
@@ -374,5 +498,10 @@ module.exports = {
   loadEnvPath,
   getPlatform,
   getTempDir,
+  createTempDir,
+  readExact,
+  findZipEocd,
+  findZipEocdInFile,
+  openZipArchive,
   extractZipArchive
 };

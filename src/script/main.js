@@ -1014,7 +1014,15 @@ function markPairBusy(sourceButton, otherButton, busy) {
   if (otherButton && otherButton !== sourceButton) otherButton.disabled = busy;
 }
 
+let installApkInFlight = false;
+
 function runInstallApk(filePath, sourceButton) {
+  if (installApkInFlight) {
+    ui.showToast('正在安装中，请等待当前安装完成');
+    return Promise.resolve(null);
+  }
+  installApkInFlight = true;
+
   const apkCard = document.querySelector('#install-apk .card');
   const previousMessages = apkCard.querySelectorAll('.alert-danger, .alert-success');
   previousMessages.forEach(message => message.remove());
@@ -1030,8 +1038,11 @@ function runInstallApk(filePath, sourceButton) {
 
   const installOptions = getSelectedInstallOptions();
 
-  return services.installApk(filePath, installOptions)
+  return services.installApk(filePath, installOptions, message => {
+    ui.updateLoading(apkCard, message);
+  })
     .then(result => {
+      installApkInFlight = false;
       ui.removeLoading(apkCard);
       markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
       if (reinstallBtn) reinstallBtn.dataset.apkPath = filePath;
@@ -1055,19 +1066,28 @@ function runInstallApk(filePath, sourceButton) {
       return result;
     })
     .catch(error => {
+      installApkInFlight = false;
       ui.removeLoading(apkCard);
       markPairBusy(busyBtn, selectBtn === busyBtn ? reinstallBtn : selectBtn, false);
 
-      ui.showError(apkCard, error.toString(), 0);
+      ui.showError(apkCard, (error && error.message) || String(error), 0);
       console.error('安装 APK 出错:', error);
       throw error;
     });
 }
 
 // 没有 lib/ 目录说明是纯 Java/Kotlin 实现，装到哪种 CPU 上都能跑
-function formatAbis(abis) {
-  if (!abis || abis.length === 0) return '无原生库，兼容所有架构';
+function formatAbis(abis, parseFailed = false) {
+  if (!abis || abis.length === 0) return parseFailed ? '无法解析' : '无原生库，兼容所有架构';
   return abis.join('、');
+}
+
+function formatPackageType(info) {
+  if (!info || !info.packageType) return '';
+  const parts = [info.packageType];
+  if (Number(info.splitCount) > 0) parts.push(`${info.splitCount} 个分包`);
+  if (Number(info.obbCount) > 0) parts.push(`含 ${info.obbCount} 个 OBB`);
+  return parts.join(' · ');
 }
 
 let analyzeApkSeq = 0;
@@ -1139,8 +1159,15 @@ function runAnalyzeApk(apkPath, sourceButton) {
       document.getElementById('apk-version-code').textContent = info.versionCode || '未知';
       document.getElementById('apk-sdk').textContent = info.sdkVersion || '未知';
       document.getElementById('apk-target-sdk').textContent = info.targetSdkVersion || '未知';
-      document.getElementById('apk-abis').textContent = formatAbis(info.abis);
+      document.getElementById('apk-abis').textContent = formatAbis(info.abis, info.packageName === '无法解析');
       document.getElementById('apk-size').textContent = info.fileSize || '未知';
+      const packageTypeRow = document.getElementById('apk-package-type-row');
+      const packageTypeEl = document.getElementById('apk-package-type');
+      const packageTypeText = formatPackageType(info);
+      if (packageTypeRow && packageTypeEl) {
+        packageTypeRow.style.display = packageTypeText ? '' : 'none';
+        packageTypeEl.textContent = packageTypeText;
+      }
 
       document.getElementById('apk-signature-md5').textContent = ui.formatHash(info.signatureMd5) || '未知';
       document.getElementById('apk-signature-sha1').textContent = ui.formatHash(info.signatureSha1) || '未知';
@@ -1170,7 +1197,7 @@ function runAnalyzeApk(apkPath, sourceButton) {
       ui.setBusy(selectBtn, false);
       ui.setBusy(reanalyzeBtn, false);
 
-      ui.showError(apkCard, '分析失败：' + error, 0);
+      ui.showError(apkCard, '分析失败：' + ((error && error.message) || String(error)), 0);
       console.error('分析 APK 出错:', error);
       throw error;
     });
@@ -1217,6 +1244,10 @@ function bindDropZone(dropZoneId, purpose, callback) {
 
 function initDropZones() {
   bindDropZone('install-drop-zone', 'install', (apkPath) => {
+    if (installApkInFlight) {
+      ui.showToast('正在安装中，请等待当前安装完成');
+      return;
+    }
     prepareSelectedApk('install', apkPath);
     runInstallApk(apkPath, document.getElementById('reinstall-apk-btn') || document.getElementById('select-install-apk'));
   });
@@ -1405,6 +1436,12 @@ function enterFeature(tabId, action) {
 }
 
 function enterInstallApk(apkPath) {
+  if (installApkInFlight) {
+    ui.switchToTab('install-apk');
+    updateTabIcons();
+    ui.showToast('正在安装中，请等待当前安装完成');
+    return Promise.resolve(null);
+  }
   prepareSelectedApk('install', apkPath);
   return enterFeature('install-apk', () =>
     runInstallApk(apkPath, document.getElementById('select-install-apk'))

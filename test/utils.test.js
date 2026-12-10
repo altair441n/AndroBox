@@ -10,6 +10,7 @@ const {
   isHexDigest,
   pathExists,
   collectApkFiles,
+  findZipEocd,
   extractZipArchive,
   parsePathsFromShellConfig,
   collectPathsFromShellConfigs
@@ -103,6 +104,38 @@ describe('utils helpers', () => {
       await fsp.writeFile(archivePath, raw);
 
       await assert.rejects(() => extractZipArchive(archivePath, outDir), /非法路径/);
+    } finally {
+      await fsp.rm(dir, {recursive: true, force: true});
+    }
+  });
+
+  it('extracts zip archives with long comments (>58 bytes) and supports entry filtering', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'androbox-comment-'));
+    try {
+      const archivePath = path.join(dir, 'commented.xapk');
+      const outDir = path.join(dir, 'out');
+      const zip = new AdmZip();
+      zip.addFile('base.apk', Buffer.from('apk-bytes'));
+      zip.addFile('Android/obb/com.demo/main.1.com.demo.obb', Buffer.from('obb-bytes'));
+      // 注释超过 58 字节且内部夹带伪 EOCD 魔数 50 4b 05 06
+      const commentBuf = Buffer.concat([
+        Buffer.from('XAPK-META:'),
+        Buffer.from([0x50, 0x4b, 0x05, 0x06, 0x00, 0x00]),
+        Buffer.from('A'.repeat(200))
+      ]);
+      zip.addZipComment(commentBuf.toString('latin1'));
+      zip.writeZip(archivePath);
+
+      const raw = await fsp.readFile(archivePath);
+      const eocd = findZipEocd(raw);
+      assert.ok(eocd);
+      assert.equal(eocd.commentLength, commentBuf.length);
+
+      await extractZipArchive(archivePath, outDir, {
+        filter: entryPath => entryPath.endsWith('.apk')
+      });
+      assert.equal(await pathExists(path.join(outDir, 'base.apk')), true);
+      assert.equal(await pathExists(path.join(outDir, 'Android', 'obb', 'com.demo', 'main.1.com.demo.obb')), false);
     } finally {
       await fsp.rm(dir, {recursive: true, force: true});
     }
