@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const {
   buildYadbShellLine,
   yadbDownloadUrls,
+  requestBuffer,
   downloadVerifiedYadb,
   YADB_DOWNLOAD_URL,
   YADB_RELEASES,
@@ -13,6 +14,29 @@ const {
   knownRelease,
   versionFromDownloadUrl
 } = require('../src/script/yadb');
+
+function httpFetchForTest(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${res.statusCode}`));
+        return;
+      }
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    if (options.signal) {
+      options.signal.addEventListener('abort', () => {
+        req.destroy(new Error('下载已取消'));
+        reject(new Error('下载已取消'));
+      }, {once: true});
+    }
+    req.on('error', reject);
+  });
+}
 
 function startTestServer(handler) {
   return new Promise((resolve) => {
@@ -64,6 +88,13 @@ describe('yadb shell command', () => {
     );
   });
 
+  it('rejects non-HTTPS download URLs', async () => {
+    await assert.rejects(
+      () => requestBuffer('http://github.com/ysbing/YADB/releases/download/v1.1.3/yadb'),
+      /仅支持 HTTPS/
+    );
+  });
+
   it('races download sources and picks the first valid SHA-256 payload', async () => {
     const payload = Buffer.from('valid-yadb-binary');
     const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
@@ -92,13 +123,14 @@ describe('yadb shell command', () => {
       const start = Date.now();
       const buf = await downloadVerifiedYadb(
         {version: '1.1.3', sha256},
-        [`${server.url}/slow`, `${server.url}/tampered`, `${server.url}/fast`]
+        [`${server.url}/slow`, `${server.url}/tampered`, `${server.url}/fast`],
+        httpFetchForTest
       );
       assert.deepEqual(buf, payload);
       assert.ok(Date.now() - start < 2000, 'should not wait for stalled source');
 
       await assert.rejects(
-        () => downloadVerifiedYadb({version: '1.1.3', sha256}, [`${server.url}/tampered`]),
+        () => downloadVerifiedYadb({version: '1.1.3', sha256}, [`${server.url}/tampered`], httpFetchForTest),
         /SHA-256/
       );
     } finally {

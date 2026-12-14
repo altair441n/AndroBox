@@ -1,7 +1,6 @@
 const path = require('path');
 const fsp = require('fs').promises;
 const crypto = require('crypto');
-const http = require('http');
 const https = require('https');
 const {getAdbExecOptions, ADB_DEFAULT_TIMEOUT_MS} = require('./settings');
 const {execAdb, withDevice} = require('./adb');
@@ -168,12 +167,11 @@ function requestBuffer(url, options = {}, redirectsLeft = 5) {
       fail(new Error('下载地址无效'));
       return;
     }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      fail(new Error('不支持的下载地址'));
+    if (parsed.protocol !== 'https:') {
+      fail(new Error('仅支持 HTTPS 下载地址'));
       return;
     }
-    const lib = parsed.protocol === 'https:' ? https : http;
-    req = lib.get(parsed, {headers}, (res) => {
+    req = https.get(parsed, {headers}, (res) => {
       const code = res.statusCode || 0;
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume();
@@ -208,12 +206,12 @@ function requestBuffer(url, options = {}, redirectsLeft = 5) {
   });
 }
 
-async function downloadVerifiedYadb(release, urls = yadbDownloadUrls(release.version)) {
+async function downloadVerifiedYadb(release, urls = yadbDownloadUrls(release.version), fetcher = requestBuffer) {
   const controller = new AbortController();
   let sawMismatch = false;
   const attempts = urls.map(async (url) => {
     try {
-      const buffer = await requestBuffer(url, {timeout: 20000, signal: controller.signal});
+      const buffer = await fetcher(url, {timeout: 20000, signal: controller.signal});
       const hash = crypto.createHash('sha256').update(buffer).digest('hex');
       if (hash !== release.sha256) {
         sawMismatch = true;
@@ -373,6 +371,7 @@ module.exports = {
   versionFromDownloadUrl,
   knownRelease,
   yadbDownloadUrls,
+  requestBuffer,
   downloadVerifiedYadb,
   checkYadb,
   pushYadb,

@@ -870,7 +870,7 @@ function persistAdbPath() {
     }
   }).catch(error => {
     console.error('保存 ADB 路径失败:', error);
-    ui.showToast('保存 ADB 路径失败');
+    ui.showToast(error && error.message ? error.message : '保存 ADB 路径失败');
   });
 }
 

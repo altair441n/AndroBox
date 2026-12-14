@@ -103,7 +103,7 @@ describe('path guard', () => {
     }
   });
 
-  it('validates dropped APK files in preload and rejects forged plain objects', () => {
+  it('validates dropped APK files in preload and rejects forged File.path', () => {
     clearAuthorizedPaths();
     const prevWindow = global.window;
     const prevUtools = global.utools;
@@ -111,21 +111,31 @@ describe('path guard', () => {
     delete require.cache[preloadPath];
 
     try {
+      const hostPaths = new WeakMap();
       global.window = {};
-      global.utools = {};
+      global.utools = {
+        getPathForFile: (file) => hostPaths.get(file) || ''
+      };
       require(preloadPath);
       const {resolveDroppedApkFile} = global.window.services;
 
       assert.throws(() => resolveDroppedApkFile('install', {path: '/tmp/forged.apk'}), /无效的拖放文件/);
 
-      const fakeFile = new File([], 'demo.apk');
-      Object.defineProperty(fakeFile, 'path', {value: '/tmp/demo.apk'});
-      assert.equal(resolveDroppedApkFile('install', fakeFile), path.resolve('/tmp/demo.apk'));
+      // 伪造的 File.path 不应绕过宿主路径解析
+      const forgedFile = new File([], 'forged.apk');
+      Object.defineProperty(forgedFile, 'path', {value: '/tmp/forged.apk'});
+      assert.throws(() => resolveDroppedApkFile('install', forgedFile), /无法读取拖放文件路径/);
+      assert.equal(isAuthorizedPath('apk-install', '/tmp/forged.apk'), false);
+
+      // 仅信任宿主 getPathForFile 返回的真实路径
+      const realFile = new File([], 'demo.apk');
+      hostPaths.set(realFile, '/tmp/demo.apk');
+      assert.equal(resolveDroppedApkFile('install', realFile), path.resolve('/tmp/demo.apk'));
       assert.equal(isAuthorizedPath('apk-install', '/tmp/demo.apk'), true);
       assert.equal(isAuthorizedPath('apk-analyze', '/tmp/demo.apk'), false);
 
       const nonApkFile = new File([], 'readme.txt');
-      Object.defineProperty(nonApkFile, 'path', {value: '/tmp/readme.txt'});
+      hostPaths.set(nonApkFile, '/tmp/readme.txt');
       assert.throws(() => resolveDroppedApkFile('install', nonApkFile), /仅支持/);
     } finally {
       delete require.cache[preloadPath];
@@ -133,5 +143,33 @@ describe('path guard', () => {
       global.utools = prevUtools;
       clearAuthorizedPaths();
     }
+  });
+
+  it('validates adbPath and sanitizes config fields in settings', () => {
+    const {validateAdbPath, sanitizeConfig} = require('../src/script/settings');
+
+    assert.equal(validateAdbPath('', 'darwin'), '');
+    assert.equal(validateAdbPath('adb', 'darwin'), 'adb');
+    assert.equal(validateAdbPath('/opt/homebrew/bin/adb', 'darwin'), '/opt/homebrew/bin/adb');
+    assert.equal(validateAdbPath('C:\\Android\\platform-tools\\adb.exe', 'win32'), 'C:\\Android\\platform-tools\\adb.exe');
+
+    assert.throws(() => validateAdbPath('/bin/sh', 'darwin'), /仅允许指定 adb/);
+    assert.throws(() => validateAdbPath('C:\\Windows\\System32\\cmd.exe', 'win32'), /仅允许指定 adb\.exe/);
+    assert.throws(() => validateAdbPath('relative/adb', 'darwin'), /绝对路径/);
+    assert.throws(() => validateAdbPath('/tmp/adb\0evil', 'darwin'), /ADB 路径无效/);
+
+    const clean = sanitizeConfig({
+      adbPath: '/usr/local/bin/adb',
+      fileHidden: {dev1: 1},
+      wirelessDevices: ['192.168.1.2:5555', ''],
+      wirelessHints: [{ip: '192.168.1.2'}],
+      unknownField: 'should-be-dropped'
+    }, 'darwin');
+    assert.deepEqual(clean, {
+      adbPath: '/usr/local/bin/adb',
+      fileHidden: {dev1: true},
+      wirelessDevices: ['192.168.1.2:5555'],
+      wirelessHints: [{ip: '192.168.1.2'}]
+    });
   });
 });

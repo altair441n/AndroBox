@@ -18,6 +18,7 @@ rsync -a --exclude '.DS_Store' "${ROOT}/src/" "${DEST}/src/"
 (
   cd "${DEST}"
   npm ci --omit=dev
+  rm -f package-lock.json
 )
 
 if [[ -d "${DEST}/.git" ]]; then

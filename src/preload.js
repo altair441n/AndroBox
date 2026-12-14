@@ -67,7 +67,6 @@ function extractDroppedFilePath(file) {
       if (resolved) return resolved;
     }
   } catch (error) {}
-  if (typeof file.path === 'string') return file.path.trim();
   return '';
 }
 

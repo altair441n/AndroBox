@@ -3,6 +3,7 @@ const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
 const {execFile} = require('child_process');
+const {isAbsoluteLocalPath, isRootPath} = require('./path-guard');
 
 // 8.0 之前写在用户主目录；有插件本地数据目录时迁过去
 const LEGACY_CONFIG_FILE = path.join(os.homedir(), '.androbox', 'config.json');
@@ -93,8 +94,64 @@ async function migrateLegacyConfig(file) {
   return legacy;
 }
 
+function expectedAdbFileName(platform = process.platform) {
+  return platform === 'win32' ? 'adb.exe' : 'adb';
+}
+
+function validateAdbPath(rawPath, platform = process.platform) {
+  if (rawPath == null) return '';
+  if (typeof rawPath !== 'string') {
+    throw new Error(`ADB 路径无效，请指定 ${expectedAdbFileName(platform)} 可执行文件`);
+  }
+  const trimmed = rawPath.trim();
+  if (!trimmed) return '';
+  if (/[\0\r\n]/.test(trimmed)) {
+    throw new Error(`ADB 路径无效，请指定 ${expectedAdbFileName(platform)} 可执行文件`);
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === 'adb' || (platform === 'win32' && lower === 'adb.exe')) {
+    return trimmed;
+  }
+  if (!isAbsoluteLocalPath(trimmed) || isRootPath(trimmed)) {
+    throw new Error(`ADB 路径必须为 ${expectedAdbFileName(platform)} 的绝对路径`);
+  }
+  const base = path.basename(trimmed.replace(/\\/g, '/'));
+  const validBase = platform === 'win32'
+    ? (base.toLowerCase() === 'adb.exe' || base.toLowerCase() === 'adb')
+    : base === 'adb';
+  if (!validBase) {
+    throw new Error(`仅允许指定 ${expectedAdbFileName(platform)} 可执行文件`);
+  }
+  return trimmed;
+}
+
+function sanitizeConfig(input, platform = process.platform) {
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const clean = {};
+  if (Object.prototype.hasOwnProperty.call(source, 'adbPath')) {
+    const validAdb = validateAdbPath(source.adbPath, platform);
+    if (validAdb) clean.adbPath = validAdb;
+  }
+  if (source.fileHidden && typeof source.fileHidden === 'object' && !Array.isArray(source.fileHidden)) {
+    const hidden = {};
+    Object.keys(source.fileHidden).forEach(key => {
+      if (typeof key === 'string' && key) hidden[key] = Boolean(source.fileHidden[key]);
+    });
+    clean.fileHidden = hidden;
+  }
+  if (Array.isArray(source.wirelessDevices)) {
+    clean.wirelessDevices = source.wirelessDevices
+      .filter(item => typeof item === 'string' && item.trim())
+      .map(item => item.trim());
+  }
+  if (Array.isArray(source.wirelessHints)) {
+    clean.wirelessHints = source.wirelessHints.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+  }
+  return clean;
+}
+
 async function saveConfig(config) {
-  configCache = config || {};
+  configCache = sanitizeConfig(config);
   const payload = JSON.stringify(configCache, null, 2);
   configWriteQueue = configWriteQueue.then(async () => {
     await ensureConfigDir();
@@ -108,7 +165,11 @@ async function saveConfig(config) {
 
 // 读内存缓存。调用方须先 await loadConfig()
 function getAdbPath() {
-  return getCachedConfig().adbPath || 'adb';
+  try {
+    return validateAdbPath(getCachedConfig().adbPath) || 'adb';
+  } catch (error) {
+    return 'adb';
+  }
 }
 
 function quoteCmdPath(cmdPath) {
@@ -160,6 +221,8 @@ function checkAdbInPath() {
 module.exports = {
   loadConfig,
   saveConfig,
+  validateAdbPath,
+  sanitizeConfig,
   getCachedConfig,
   getAdbPath,
   getAdbCommand,
