@@ -484,10 +484,29 @@ function readZipEntry(zips, name) {
   return hit ? hit.entry.getData() : null;
 }
 
+function isImageMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) return false;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true; // PNG
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true; // JPEG
+  if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return true; // WebP
+  if (buf.toString('ascii', 0, 4) === 'GIF8') return true; // GIF
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return true; // BMP
+  return false;
+}
+
 function pickBestImage(candidates, zips) {
-  const images = candidates.filter(item => item.text && IMAGE_EXT.test(item.text));
-  if (!images.length) return '';
   const zipList = toZipList(zips);
+  let images = candidates.filter(item => item.text && IMAGE_EXT.test(item.text));
+  if (!images.length && zipList.length) {
+    // 兼容 MT_Protector / AndResGuard 等将图片混淆为无扩展名路径的 APK
+    images = candidates.filter(item => {
+      if (!item.text || /\.xml$/i.test(item.text)) return false;
+      const entryName = item.text.replace(/^\/*/, '');
+      const data = readZipEntry(zipList, entryName);
+      return isImageMagic(data);
+    });
+  }
+  if (!images.length) return '';
   const filtered = zipList.length
     ? images.filter(item => zipHas(zipList, item.text.replace(/^\/*/, '')))
     : images;
