@@ -926,16 +926,23 @@ function watchWirelessTab() {
     button.addEventListener('click', () => {
       if (isWirelessVisible()) startWirelessPolling();
       else stopWirelessPolling();
+      syncAppDebugPolling();
     });
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopWirelessPolling();
-    else startWirelessPolling();
+    if (document.hidden) {
+      stopWirelessPolling();
+      stopAppDebugPolling();
+    } else {
+      startWirelessPolling();
+      syncAppDebugPolling();
+    }
   });
   if (typeof utools.onPluginOut === 'function') {
     utools.onPluginOut(() => {
       pluginVisible = false;
       stopWirelessPolling();
+      stopAppDebugPolling();
       teardownUiListeners();
       if (services && typeof services.stopDeviceMonitor === 'function') {
         services.stopDeviceMonitor();
@@ -943,6 +950,7 @@ function watchWirelessTab() {
     });
   }
   if (isWirelessVisible()) startWirelessPolling();
+  syncAppDebugPolling();
 }
 
 const SHOW_IN_FOLDER_LABEL = '打开位置';
@@ -1343,6 +1351,12 @@ function switchPhoneToolTab(phoneTab) {
   panels.forEach(panel => {
     panel.classList.toggle('active', panel.id === `phone-tool-${phoneTab}`);
   });
+  if (phoneTab === 'app-debug') {
+    refreshAppDebugPage();
+    startAppDebugPolling();
+  } else {
+    stopAppDebugPolling();
+  }
 }
 
 function initPhoneToolTabs() {
@@ -1602,10 +1616,106 @@ function bindEvents() {
     toggleScreenRecord();
   });
 
+  document.getElementById('screen-record-copy').addEventListener('click', function () {
+    copyScreenRecordFile();
+  });
+
   document.getElementById('screen-record-save').addEventListener('click', function () {
     if (this.getAttribute('data-path')) openSavedPath(this);
     else saveScreenRecordFile();
   });
+
+  document.getElementById('app-debug-refresh').addEventListener('click', function () {
+    refreshAppDebugPage();
+  });
+
+  document.getElementById('app-debug-package').addEventListener('click', function () {
+    copyAppDebugText(this.textContent);
+  });
+
+  document.getElementById('app-debug-activity').addEventListener('click', function () {
+    copyAppDebugText(this.textContent);
+  });
+
+  document.getElementById('app-debug-pick-app').addEventListener('click', function () {
+    openAppPickerModal();
+  });
+
+  document.getElementById('app-debug-target-pkg').addEventListener('click', function () {
+    if (selectedDebugApp && selectedDebugApp.packageName) {
+      copyAppDebugText(selectedDebugApp.packageName);
+    }
+  });
+
+  document.getElementById('app-debug-restart').addEventListener('click', function () {
+    runAppDebugAction(this, (pkg, dev) => services.restartApp(pkg, dev), '已重启应用');
+  });
+
+  document.getElementById('app-debug-stop').addEventListener('click', function () {
+    runAppDebugAction(this, (pkg, dev) => services.forceStopApp(pkg, dev), '已强行停止');
+  });
+
+  document.getElementById('app-debug-clear').addEventListener('click', function () {
+    runAppDebugAction(this, (pkg, dev) => services.clearAppData(pkg, dev), '已清除数据');
+  });
+
+  document.getElementById('app-debug-clear-restart').addEventListener('click', function () {
+    runAppDebugAction(this, (pkg, dev) => services.clearAppDataAndRestart(pkg, dev), '已清除数据并重启');
+  });
+
+  document.getElementById('app-debug-details').addEventListener('click', function () {
+    runAppDebugAction(this, (pkg, dev) => services.openAppDetails(pkg, dev), '已打开应用详情', {
+      allowSystem: true
+    });
+  });
+
+  document.getElementById('app-debug-grant').addEventListener('click', function () {
+    runAppDebugPermissions(this, 'grant');
+  });
+
+  document.getElementById('app-debug-revoke').addEventListener('click', function () {
+    runAppDebugPermissions(this, 'revoke');
+  });
+
+  document.getElementById('app-debug-analyze').addEventListener('click', function () {
+    analyzeSelectedDebugApp(this);
+  });
+
+  document.getElementById('app-debug-export').addEventListener('click', function () {
+    exportCurrentAppApk(this);
+  });
+
+  document.getElementById('app-debug-uninstall').addEventListener('click', function () {
+    openAppUninstallModal();
+  });
+
+  initAppPickerModal();
+  initAppUninstallModal();
+
+  const showTouchesCheckbox = document.getElementById('screen-record-show-touches');
+  if (showTouchesCheckbox) {
+    try {
+      showTouchesCheckbox.checked = localStorage.getItem('androbox_record_show_touches') !== '0';
+    } catch (e) {
+      showTouchesCheckbox.checked = true;
+    }
+    showTouchesCheckbox.addEventListener('change', function () {
+      try {
+        localStorage.setItem('androbox_record_show_touches', this.checked ? '1' : '0');
+      } catch (e) {}
+    });
+    const showTouchesPill = showTouchesCheckbox.closest('.form-check-inline');
+    if (showTouchesPill) {
+      showTouchesPill.addEventListener('click', function (e) {
+        if (showTouchesCheckbox.disabled) return;
+        if (e.target === showTouchesCheckbox || (e.target && e.target.closest && e.target.closest('label'))) {
+          return;
+        }
+        showTouchesCheckbox.checked = !showTouchesCheckbox.checked;
+        showTouchesCheckbox.dispatchEvent(new Event('change', {bubbles: true}));
+      });
+    }
+  }
 
   document.getElementById('enable-adb-wifi').addEventListener('click', function () {
     runBusy(this, async () => {
@@ -1714,7 +1824,10 @@ function bindEvents() {
       enterPhoneTools(() => runAdbScreenshot(), 'screenshot');
     } else if (code === 'phone_record') {
       enterPhoneTools(null, 'record');
+    } else if (code === 'app_debug') {
+      enterPhoneTools(() => refreshAppDebugPage(), 'app-debug');
     }
+    syncAppDebugPolling();
     if (!quietEnter) resumeRecordingAfterEnter();
   });
 }
@@ -1950,8 +2063,7 @@ let recordPoll = null;
 let recordReadyPath = '';
 let recordCompleting = null;
 let recordPreviewUrl = '';
-let recordOffered = false;
-let pendingRecordResult = null;
+let pendingRecordLimitNotice = false;
 
 function setRecordTime(text) {
   const time = document.getElementById('screen-record-time');
@@ -1976,11 +2088,14 @@ const RECORD_STOP_MIN_MS = 2000;
 
 function setRecordButton(recording) {
   const button = document.getElementById('screen-record');
-  if (!button) return;
-  button.textContent = recording ? '停止录屏' : '开始录屏';
-  button.classList.toggle('btn-danger', recording);
-  button.classList.toggle('btn-primary', !recording);
-  if (!recording) button.disabled = false;
+  if (button) {
+    button.textContent = recording ? '停止录屏' : '开始录屏';
+    button.classList.toggle('btn-danger', recording);
+    button.classList.toggle('btn-primary', !recording);
+    if (!recording) button.disabled = false;
+  }
+  const showTouches = document.getElementById('screen-record-show-touches');
+  if (showTouches) showTouches.disabled = Boolean(recording);
 }
 
 function updateRecordStopLock(elapsedMs) {
@@ -2006,7 +2121,7 @@ function startRecordPoll() {
     }
     stopRecordPoll();
     const button = document.getElementById('screen-record');
-    runBusy(button, () => completeRecording(false)).then(result => offerScreenRecordSave(result));
+    runBusy(button, () => completeRecording(false));
   }, 500);
 }
 
@@ -2052,9 +2167,15 @@ function showRecordingReady(result) {
   recordReadyPath = result.localPath;
   setRecordButton(false);
   setRecordTime('');
+  const copyButton = document.getElementById('screen-record-copy');
+  if (copyButton) copyButton.hidden = false;
+  resetCopyButton(copyButton);
   resetSaveOffer(document.getElementById('screen-record-save'));
   showRecordPreview(result.localPath);
-  if (result.hitLimit && pluginVisible) ui.showToast('已达到 3 分钟上限');
+  if (result.hitLimit) {
+    if (pluginVisible) ui.showToast('已达到 3 分钟上限');
+    else pendingRecordLimitNotice = true;
+  }
 }
 
 function completeRecording(stopRequested) {
@@ -2074,22 +2195,27 @@ function completeRecording(stopRequested) {
   return recordCompleting;
 }
 
-function offerScreenRecordSave(result) {
-  if (recordOffered || !result || !result.localPath) return;
-  if (!pluginVisible) {
-    pendingRecordResult = result;
+function copyScreenRecordFile() {
+  const saveButton = document.getElementById('screen-record-save');
+  const savedPath = saveButton ? saveButton.getAttribute('data-path') : '';
+  const targetPath = savedPath || recordReadyPath;
+  if (!targetPath) return;
+  if (typeof utools === 'undefined' || typeof utools.copyFile !== 'function' || utools.copyFile(targetPath) === false) {
+    ui.showToast('复制文件失败');
     return;
   }
-  const deferred = pendingRecordResult != null;
-  pendingRecordResult = null;
-  recordOffered = true;
-  if (deferred && result.hitLimit) ui.showToast('已达到 3 分钟上限');
-  saveScreenRecordFile();
+  markCopiedButton(document.getElementById('screen-record-copy'));
+}
+
+function flushRecordLimitNotice() {
+  if (!pendingRecordLimitNotice || !pluginVisible) return;
+  pendingRecordLimitNotice = false;
+  ui.showToast('已达到 3 分钟上限');
 }
 
 function resumeRecordingAfterEnter() {
   if (!services || typeof services.screenRecordStatus !== 'function') {
-    offerScreenRecordSave(pendingRecordResult);
+    flushRecordLimitNotice();
     return;
   }
   const status = services.screenRecordStatus();
@@ -2103,10 +2229,10 @@ function resumeRecordingAfterEnter() {
   if (status.elapsedMs > 0) {
     stopRecordPoll();
     const button = document.getElementById('screen-record');
-    runBusy(button, () => completeRecording(false)).then(result => offerScreenRecordSave(result));
+    runBusy(button, () => completeRecording(false));
     return;
   }
-  offerScreenRecordSave(pendingRecordResult);
+  flushRecordLimitNotice();
 }
 
 function saveScreenRecordFile() {
@@ -2135,15 +2261,21 @@ function toggleScreenRecord() {
   const button = document.getElementById('screen-record');
   if (button && button.classList.contains('btn-danger')) {
     stopRecordPoll();
-    return runBusy(button, () => completeRecording(true)).then(result => offerScreenRecordSave(result));
+    return runBusy(button, () => completeRecording(true));
   }
-  pendingRecordResult = null;
-  recordOffered = false;
+  pendingRecordLimitNotice = false;
+  const showTouchesCheckbox = document.getElementById('screen-record-show-touches');
+  const showTouches = Boolean(showTouchesCheckbox && showTouchesCheckbox.checked);
   return runBusy(button, async () => {
     try {
-      await services.startScreenRecord();
+      await services.startScreenRecord(null, {showTouches});
       recordReadyPath = '';
       clearRecordPreview();
+      const copyButton = document.getElementById('screen-record-copy');
+      if (copyButton) {
+        resetCopyButton(copyButton);
+        copyButton.hidden = true;
+      }
       const saveButton = document.getElementById('screen-record-save');
       resetSaveOffer(saveButton);
       if (saveButton) saveButton.hidden = true;
@@ -2158,5 +2290,542 @@ function toggleScreenRecord() {
     }
   }).then(started => {
     if (started) updateRecordStopLock(services.screenRecordStatus().elapsedMs);
+  });
+}
+
+let currentForegroundPage = null;
+let currentForegroundFragments = [];
+let selectedDebugApp = null;
+let cachedInstalledPackages = {deviceId: '', thirdParty: [], system: []};
+let appPickerScope = 'thirdParty';
+let appDebugRefreshToken = 0;
+let appDebugPollTimer = null;
+let appDebugPollInFlight = false;
+const APP_DEBUG_POLL_MS = 1500;
+
+function isAppDebugTabActive() {
+  const phoneTools = document.getElementById('phone-tools');
+  const appDebug = document.getElementById('phone-tool-app-debug');
+  return Boolean(
+    phoneTools && phoneTools.classList.contains('active')
+    && appDebug && appDebug.classList.contains('active')
+  );
+}
+
+function isAppDebugVisible() {
+  return pluginVisible && !document.hidden && isAppDebugTabActive();
+}
+
+function isAppDebugModalOpen() {
+  const picker = document.getElementById('app-picker-modal');
+  const uninstall = document.getElementById('app-uninstall-modal');
+  return Boolean((picker && !picker.hidden) || (uninstall && !uninstall.hidden));
+}
+
+function stopAppDebugPolling() {
+  if (!appDebugPollTimer) return;
+  clearInterval(appDebugPollTimer);
+  appDebugPollTimer = null;
+}
+
+function startAppDebugPolling() {
+  stopAppDebugPolling();
+  if (!isAppDebugVisible()) return;
+  appDebugPollTimer = setInterval(() => {
+    if (!isAppDebugVisible()) {
+      stopAppDebugPolling();
+      return;
+    }
+    if (appDebugPollInFlight || isAppDebugModalOpen()) return;
+    pollAppDebugForeground();
+  }, APP_DEBUG_POLL_MS);
+}
+
+function syncAppDebugPolling() {
+  if (isAppDebugVisible()) startAppDebugPolling();
+  else stopAppDebugPolling();
+}
+
+function copyAppDebugText(text) {
+  const value = String(text || '').trim();
+  if (!value) return;
+  if (typeof utools === 'undefined' || typeof utools.copyText !== 'function' || utools.copyText(value) === false) {
+    ui.showToast('复制失败');
+    return;
+  }
+  ui.showToast('已复制');
+}
+
+function setSelectedDebugApp(target) {
+  selectedDebugApp = target && target.packageName
+    ? {
+      deviceId: target.deviceId || null,
+      packageName: target.packageName,
+      isSystem: Boolean(target.isSystem)
+    }
+    : null;
+  const pkgEl = document.getElementById('app-debug-target-pkg');
+  const badgeEl = document.getElementById('app-debug-target-badge');
+  const systemHint = document.getElementById('app-debug-system-hint');
+  if (pkgEl) {
+    if (selectedDebugApp) {
+      pkgEl.textContent = selectedDebugApp.packageName;
+      pkgEl.classList.remove('is-empty');
+      pkgEl.setAttribute('data-tip', '点击复制');
+    } else {
+      pkgEl.textContent = '未选择应用';
+      pkgEl.classList.add('is-empty');
+      pkgEl.removeAttribute('data-tip');
+    }
+  }
+  if (badgeEl) badgeEl.hidden = !(selectedDebugApp && selectedDebugApp.isSystem);
+  if (systemHint) systemHint.hidden = !(selectedDebugApp && selectedDebugApp.isSystem);
+
+  const actionsBox = document.getElementById('app-debug-actions');
+  if (actionsBox) {
+    actionsBox.querySelectorAll('button').forEach(btn => {
+      if (!selectedDebugApp) {
+        btn.disabled = true;
+      } else if (selectedDebugApp.isSystem) {
+        btn.disabled = btn.getAttribute('data-allow-system') !== '1';
+      } else {
+        btn.disabled = false;
+      }
+    });
+  }
+}
+
+function renderAppDebugFragments(fragments) {
+  const row = document.getElementById('app-debug-fragment-row');
+  const container = document.getElementById('app-debug-fragments');
+  if (!row || !container) return;
+  const list = Array.isArray(fragments) ? fragments.filter(Boolean) : [];
+  currentForegroundFragments = list;
+  container.textContent = '';
+  if (!list.length) {
+    row.hidden = true;
+    return;
+  }
+  list.forEach(name => {
+    const item = document.createElement('code');
+    item.className = 'app-debug-fragment-item copyable';
+    item.setAttribute('data-tip', '点击复制');
+    item.textContent = name;
+    item.addEventListener('click', () => copyAppDebugText(name));
+    container.appendChild(item);
+  });
+  row.hidden = false;
+}
+
+function showAppDebugEmpty(message) {
+  currentForegroundPage = null;
+  const empty = document.getElementById('app-debug-empty');
+  const info = document.getElementById('app-debug-info');
+  if (empty) {
+    empty.textContent = message || '没有找到已连接的设备。';
+    empty.hidden = false;
+  }
+  if (info) info.hidden = true;
+  renderAppDebugFragments([]);
+}
+
+function applyForegroundPageInfo(info, token) {
+  currentForegroundPage = info;
+  const empty = document.getElementById('app-debug-empty');
+  const panel = document.getElementById('app-debug-info');
+  const pkgEl = document.getElementById('app-debug-package');
+  const actEl = document.getElementById('app-debug-activity');
+  if (empty) empty.hidden = true;
+  if (pkgEl) pkgEl.textContent = info.packageName;
+  if (actEl) actEl.textContent = info.activity;
+  if (panel) panel.hidden = false;
+  renderAppDebugFragments([]);
+
+  // 切换设备时清空旧设备的选中包与已缓存应用列表
+  if (selectedDebugApp && selectedDebugApp.deviceId && selectedDebugApp.deviceId !== info.deviceId) {
+    setSelectedDebugApp(null);
+  }
+  if (cachedInstalledPackages.deviceId && cachedInstalledPackages.deviceId !== info.deviceId) {
+    cachedInstalledPackages = {deviceId: '', thirdParty: [], system: []};
+  }
+
+  // 异步补充可见 Fragment，不阻塞包名与 Activity 展示；无 Fragment 时保持隐藏
+  if (typeof services.getForegroundFragments === 'function') {
+    services.getForegroundFragments(info.deviceId, info)
+      .then(fragments => {
+        if (token !== appDebugRefreshToken) return;
+        renderAppDebugFragments(fragments);
+      })
+      .catch(() => {});
+  }
+
+  // 若尚未手动选择目标应用，且当前前台恰好是第三方应用，自动默认选中它
+  if (!selectedDebugApp && typeof services.listInstalledPackages === 'function') {
+    services.listInstalledPackages(info.deviceId)
+      .then(res => {
+        if (token !== appDebugRefreshToken) return;
+        cachedInstalledPackages = res;
+        if (!selectedDebugApp && res.thirdParty.includes(info.packageName)) {
+          setSelectedDebugApp({
+            deviceId: info.deviceId,
+            packageName: info.packageName,
+            isSystem: false
+          });
+        }
+      })
+      .catch(() => {});
+  }
+}
+
+async function pollAppDebugForeground() {
+  if (!services || typeof services.getForegroundApp !== 'function') return;
+  appDebugPollInFlight = true;
+  try {
+    const info = await services.getForegroundApp();
+    if (!isAppDebugVisible()) return;
+    const unchanged = currentForegroundPage
+      && currentForegroundPage.deviceId === info.deviceId
+      && currentForegroundPage.packageName === info.packageName
+      && currentForegroundPage.activity === info.activity;
+    if (!unchanged) {
+      const token = ++appDebugRefreshToken;
+      applyForegroundPageInfo(info, token);
+      return;
+    }
+    if (typeof services.getForegroundFragments === 'function') {
+      const fragments = await services.getForegroundFragments(info.deviceId, info).catch(() => null);
+      if (!isAppDebugVisible() || !Array.isArray(fragments)) return;
+      if (fragments.join('\n') !== currentForegroundFragments.join('\n')) {
+        renderAppDebugFragments(fragments);
+      }
+    }
+  } catch (error) {
+    if (!isAppDebugVisible()) return;
+    if (currentForegroundPage) {
+      showAppDebugEmpty(error.details || error.message || '未识别到当前前台页面');
+    }
+  } finally {
+    appDebugPollInFlight = false;
+  }
+}
+
+function refreshAppDebugPage() {
+  if (!services || typeof services.getForegroundApp !== 'function') return Promise.resolve();
+  const button = document.getElementById('app-debug-refresh');
+  const token = ++appDebugRefreshToken;
+  return runBusy(button, async () => {
+    try {
+      const info = await services.getForegroundApp();
+      if (token !== appDebugRefreshToken) return;
+      applyForegroundPageInfo(info, token);
+    } catch (error) {
+      if (token !== appDebugRefreshToken) return;
+      showAppDebugEmpty(error.details || error.message || '未识别到当前前台页面');
+    }
+  });
+}
+
+function setAppPickerScope(scope) {
+  appPickerScope = scope === 'system' ? 'system' : 'thirdParty';
+  const modal = document.getElementById('app-picker-modal');
+  if (modal) {
+    modal.querySelectorAll('[data-app-scope]').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-app-scope') === appPickerScope);
+    });
+  }
+  const desc = document.getElementById('app-picker-desc');
+  if (desc) {
+    desc.textContent = appPickerScope === 'system'
+      ? '系统应用仅支持应用详情、分析 APK 与导出 APK，危险操作会自动禁用。'
+      : '第三方应用支持全部调试操作。';
+  }
+  const search = document.getElementById('app-picker-search');
+  renderAppPickerList(search ? search.value : '');
+}
+
+function renderAppPickerList(keyword = '') {
+  const listEl = document.getElementById('app-picker-list');
+  if (!listEl) return;
+  const query = String(keyword || '').trim().toLowerCase();
+  const isSystemScope = appPickerScope === 'system';
+  const fgPkg = currentForegroundPage && currentForegroundPage.deviceId === cachedInstalledPackages.deviceId
+    ? currentForegroundPage.packageName
+    : '';
+  let packages = (isSystemScope ? cachedInstalledPackages.system : cachedInstalledPackages.thirdParty).slice();
+  if (query) {
+    packages = packages.filter(pkg => pkg.toLowerCase().includes(query));
+  }
+  if (fgPkg && packages.includes(fgPkg)) {
+    packages = [fgPkg, ...packages.filter(pkg => pkg !== fgPkg)];
+  }
+
+  listEl.textContent = '';
+  if (!packages.length) {
+    const empty = document.createElement('div');
+    empty.className = 'app-picker-empty';
+    empty.textContent = query
+      ? (isSystemScope ? '没有匹配的系统应用' : '没有匹配的第三方应用')
+      : (isSystemScope ? '未找到系统应用' : '未找到已安装的第三方应用');
+    listEl.appendChild(empty);
+    return;
+  }
+
+  packages.forEach(pkg => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'app-picker-item';
+    if (selectedDebugApp && selectedDebugApp.packageName === pkg) {
+      item.classList.add('is-selected');
+    }
+    const name = document.createElement('span');
+    name.className = 'app-picker-item-name';
+    name.textContent = pkg;
+    item.appendChild(name);
+    if (pkg === fgPkg) {
+      const badge = document.createElement('span');
+      badge.className = 'app-picker-badge';
+      badge.textContent = '前台';
+      item.appendChild(badge);
+    } else if (isSystemScope) {
+      const badge = document.createElement('span');
+      badge.className = 'app-picker-badge is-system';
+      badge.textContent = '系统';
+      item.appendChild(badge);
+    }
+    item.addEventListener('click', () => {
+      setSelectedDebugApp({
+        deviceId: cachedInstalledPackages.deviceId,
+        packageName: pkg,
+        isSystem: isSystemScope
+      });
+      closeAppPickerModal();
+    });
+    listEl.appendChild(item);
+  });
+}
+
+async function loadAppPickerPackages(button) {
+  const listEl = document.getElementById('app-picker-list');
+  const search = document.getElementById('app-picker-search');
+  const hasCached = cachedInstalledPackages.thirdParty.length > 0 || cachedInstalledPackages.system.length > 0;
+  if (!hasCached && listEl) {
+    listEl.textContent = '';
+    const loading = document.createElement('div');
+    loading.className = 'app-picker-empty';
+    loading.textContent = '正在读取应用列表...';
+    listEl.appendChild(loading);
+  }
+  const run = async () => {
+    try {
+      const res = await services.listInstalledPackages();
+      cachedInstalledPackages = res;
+      renderAppPickerList(search ? search.value : '');
+    } catch (error) {
+      const message = error.details || error.message || '读取应用列表失败';
+      if (hasCached) {
+        ui.showToast(message);
+      } else if (listEl) {
+        listEl.textContent = '';
+        const errEl = document.createElement('div');
+        errEl.className = 'app-picker-empty';
+        errEl.textContent = message;
+        listEl.appendChild(errEl);
+      }
+    }
+  };
+  return button ? runBusy(button, run) : run();
+}
+
+function openAppPickerModal() {
+  const search = document.getElementById('app-picker-search');
+  if (search) search.value = '';
+  const activeDeviceId = typeof services.getSelectedDeviceId === 'function'
+    ? services.getSelectedDeviceId()
+    : '';
+  if (activeDeviceId && cachedInstalledPackages.deviceId && cachedInstalledPackages.deviceId !== activeDeviceId) {
+    cachedInstalledPackages = {deviceId: '', thirdParty: [], system: []};
+  }
+  setAppPickerScope(selectedDebugApp && selectedDebugApp.isSystem ? 'system' : 'thirdParty');
+  ui.openModal('app-picker-modal');
+  requestAnimationFrame(() => {
+    if (search) search.focus();
+  });
+  loadAppPickerPackages(document.getElementById('app-picker-refresh'));
+}
+
+function closeAppPickerModal() {
+  const modal = document.getElementById('app-picker-modal');
+  if (modal) modal.hidden = true;
+}
+
+function initAppPickerModal() {
+  const modal = document.getElementById('app-picker-modal');
+  if (!modal) return;
+  const search = document.getElementById('app-picker-search');
+  const refreshBtn = document.getElementById('app-picker-refresh');
+  document.getElementById('app-picker-cancel').addEventListener('click', closeAppPickerModal);
+  modal.querySelector('[data-app-picker-dismiss]').addEventListener('click', closeAppPickerModal);
+  ui.registerEscapeHandler('app-picker-modal', closeAppPickerModal);
+  modal.querySelectorAll('[data-app-scope]').forEach(btn => {
+    btn.addEventListener('click', () => setAppPickerScope(btn.getAttribute('data-app-scope')));
+  });
+  if (search) {
+    search.addEventListener('input', () => renderAppPickerList(search.value));
+  }
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => loadAppPickerPackages(refreshBtn));
+  }
+}
+
+function runAppDebugAction(button, task, successMessage, options = {}) {
+  if (!selectedDebugApp || !selectedDebugApp.packageName) {
+    ui.showToast('请先选择要调试的应用');
+    return;
+  }
+  if (selectedDebugApp.isSystem && !options.allowSystem) {
+    ui.showToast('系统应用不支持此操作');
+    return;
+  }
+  const {packageName, deviceId} = selectedDebugApp;
+  return runBusy(button, async () => {
+    try {
+      await task(packageName, deviceId);
+      ui.showToast(successMessage);
+    } catch (error) {
+      ui.showToast(`操作失败：${error.details || error.message}`);
+    }
+  });
+}
+
+function runAppDebugPermissions(button, action) {
+  if (!selectedDebugApp || !selectedDebugApp.packageName) {
+    ui.showToast('请先选择要调试的应用');
+    return;
+  }
+  if (selectedDebugApp.isSystem) {
+    ui.showToast('系统应用不支持修改权限');
+    return;
+  }
+  const {packageName, deviceId} = selectedDebugApp;
+  const isGrant = action === 'grant';
+  const fn = isGrant ? services.grantAppPermissions : services.revokeAppPermissions;
+  return runBusy(button, async () => {
+    try {
+      const res = await fn(packageName, deviceId);
+      if (!res.total) {
+        ui.showToast(isGrant ? '所有运行时权限均已授予' : '没有可撤销的运行时权限');
+        return;
+      }
+      if (!res.changed) {
+        ui.showToast(isGrant ? '未能授予权限（可能为受限权限）' : '未能撤销权限（可能为系统固定权限）');
+        return;
+      }
+      ui.showToast(isGrant ? `已授予 ${res.changed} 项运行时权限` : `已撤销 ${res.changed} 项运行时权限`);
+    } catch (error) {
+      ui.showToast(`权限操作失败：${error.details || error.message}`);
+    }
+  });
+}
+
+function analyzeSelectedDebugApp(button) {
+  if (!selectedDebugApp || !selectedDebugApp.packageName) {
+    ui.showToast('请先选择要分析的应用');
+    return;
+  }
+  const {packageName, deviceId} = selectedDebugApp;
+  return runBusy(button, async () => {
+    try {
+      const result = await services.pullAppApkForAnalyze(packageName, deviceId);
+      prepareSelectedApk('analyze', result.localPath);
+      await enterFeature('analyze-apk', () =>
+        runAnalyzeApk(result.localPath, document.getElementById('select-analyze-apk'))
+      );
+    } catch (error) {
+      ui.showToast(`分析失败：${error.details || error.message}`);
+    }
+  });
+}
+
+function exportCurrentAppApk(button) {
+  if (!selectedDebugApp || !selectedDebugApp.packageName) {
+    ui.showToast('请先选择要导出的应用');
+    return;
+  }
+  const {packageName, deviceId} = selectedDebugApp;
+  return runBusy(button, async () => {
+    try {
+      const info = await services.inspectPackageApkPaths(packageName, deviceId);
+      const savePath = services.pickExportApkSavePath(info.defaultFileName, info.isSplit);
+      if (!savePath) return;
+      const result = await services.exportAppApk(packageName, savePath, deviceId);
+      if (result.isSplit) {
+        ui.showToast(`已导出 ${result.count} 个分包为 APKS`);
+      } else {
+        ui.showToast('APK 已导出');
+      }
+      if (typeof utools !== 'undefined' && typeof utools.shellShowItemInFolder === 'function') {
+        utools.shellShowItemInFolder(result.localPath);
+      }
+    } catch (error) {
+      ui.showToast(`导出失败：${error.details || error.message}`);
+    }
+  });
+}
+
+let appUninstallContext = null;
+
+function openAppUninstallModal() {
+  if (!selectedDebugApp || !selectedDebugApp.packageName) {
+    ui.showToast('请先选择要卸载的应用');
+    return;
+  }
+  if (selectedDebugApp.isSystem) {
+    ui.showToast('系统应用不支持卸载');
+    return;
+  }
+  appUninstallContext = {
+    packageName: selectedDebugApp.packageName,
+    deviceId: selectedDebugApp.deviceId
+  };
+  const msg = document.getElementById('app-uninstall-message');
+  if (msg) {
+    msg.textContent = `确认卸载 ${appUninstallContext.packageName} 吗？卸载后应用及其数据将被移除。`;
+  }
+  ui.openModal('app-uninstall-modal');
+  requestAnimationFrame(() => {
+    const cancelBtn = document.getElementById('app-uninstall-cancel');
+    if (cancelBtn) cancelBtn.focus();
+  });
+}
+
+function closeAppUninstallModal() {
+  const modal = document.getElementById('app-uninstall-modal');
+  if (modal) modal.hidden = true;
+  appUninstallContext = null;
+}
+
+function initAppUninstallModal() {
+  const modal = document.getElementById('app-uninstall-modal');
+  if (!modal) return;
+  const confirm = document.getElementById('app-uninstall-confirm');
+  document.getElementById('app-uninstall-cancel').addEventListener('click', closeAppUninstallModal);
+  modal.querySelector('[data-app-uninstall-dismiss]').addEventListener('click', closeAppUninstallModal);
+  ui.registerEscapeHandler('app-uninstall-modal', closeAppUninstallModal);
+  confirm.addEventListener('click', () => {
+    if (!appUninstallContext) return;
+    const {packageName, deviceId} = appUninstallContext;
+    runBusy(confirm, async () => {
+      try {
+        await services.uninstallApp(packageName, deviceId);
+        closeAppUninstallModal();
+        if (selectedDebugApp && selectedDebugApp.packageName === packageName) {
+          setSelectedDebugApp(null);
+        }
+        cachedInstalledPackages.thirdParty = cachedInstalledPackages.thirdParty.filter(p => p !== packageName);
+        ui.showToast('已卸载应用');
+      } catch (error) {
+        ui.showToast(`卸载失败：${error.details || error.message}`);
+      }
+    });
   });
 }

@@ -116,7 +116,8 @@
                     <img id="apk-icon-img" src="" alt="APK 图标" style="max-width: 64px; max-height: 64px; display: none;" onerror="this.style.display='none'; document.getElementById('apk-icon-loading').style.display='none'; document.getElementById('apk-icon-placeholder').style.display='flex';">
                     <div id="apk-icon-loading" class="icon-loading" style="display: none;"></div>
                     <div id="apk-icon-placeholder" style="display: flex;">
-                      <span>无应用图标或<br>无法提取图标</span>
+                      <svg class="apk-icon-placeholder-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2ZM5 19V5h14v10.09l-3.3-3.3a1 1 0 0 0-1.4 0L11 15.09l-1.8-1.8a1 1 0 0 0-1.4 0L5 16.09V19Zm3.5-9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/></svg>
+                      <span>暂无图标</span>
                     </div>
                   </div>
                 </div>
@@ -194,6 +195,7 @@
         <button type="button" class="sub-tab-button active" data-phone-tab="clipboard">剪贴板同步</button>
         <button type="button" class="sub-tab-button" data-phone-tab="screenshot">手机截图</button>
         <button type="button" class="sub-tab-button" data-phone-tab="record">手机录屏</button>
+        <button type="button" class="sub-tab-button" data-phone-tab="app-debug">应用调试</button>
       </div>
 
       <div id="phone-tool-clipboard" class="sub-tab-content active">
@@ -247,17 +249,79 @@
 
       <div id="phone-tool-record" class="sub-tab-content">
         <div class="card">
-          <p>最长 3 分钟。停止后可播放，保存时再选位置。</p>
+          <div class="record-header">
+            <p>最长 3 分钟。停止后可预览、复制文件或选择保存位置。</p>
+            <div class="form-check form-check-inline record-option">
+              <input class="form-check-input" type="checkbox" id="screen-record-show-touches" checked>
+              <label class="form-check-label" for="screen-record-show-touches">显示触摸操作</label>
+            </div>
+          </div>
           <div id="record-layout" class="screenshot-layout">
             <div class="action-row screenshot-actions record-bar">
               <button id="screen-record" class="btn btn-primary" type="button">开始录屏</button>
               <span id="screen-record-time" class="record-time" hidden></span>
+              <button id="screen-record-copy" class="btn btn-primary" type="button" hidden>复制</button>
               <button id="screen-record-save" class="btn btn-primary" type="button" hidden>保存</button>
             </div>
             <div id="screen-record-preview" class="screenshot-preview" hidden>
               <div class="screenshot-stage">
                 <video id="screen-record-video" controls controlsList="nodownload noplaybackrate noremoteplayback" playsinline preload="auto" disablepictureinpicture></video>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="phone-tool-app-debug" class="sub-tab-content">
+        <div class="card">
+          <div class="app-debug-header">
+            <h3>应用调试</h3>
+            <button id="app-debug-pick-app" class="btn btn-primary" type="button">选择应用</button>
+          </div>
+          <div class="app-debug-target">
+            <span class="app-debug-label">目标应用</span>
+            <div class="app-debug-target-main">
+              <code id="app-debug-target-pkg" class="app-debug-value is-empty">未选择应用</code>
+              <span id="app-debug-target-badge" class="app-picker-badge is-system" hidden>系统应用</span>
+            </div>
+          </div>
+          <div id="app-debug-actions" class="app-debug-actions">
+            <div class="action-row app-debug-action-grid">
+              <button id="app-debug-restart" class="btn btn-secondary" type="button" disabled>重启应用</button>
+              <button id="app-debug-clear-restart" class="btn btn-secondary" type="button" disabled>清除并重启</button>
+              <button id="app-debug-stop" class="btn btn-secondary" type="button" disabled>强行停止</button>
+              <button id="app-debug-clear" class="btn btn-secondary" type="button" disabled>清除数据</button>
+              <button id="app-debug-details" class="btn btn-secondary" type="button" data-allow-system="1" disabled>应用详情</button>
+            </div>
+            <div class="action-row app-debug-action-grid">
+              <button id="app-debug-grant" class="btn btn-secondary" type="button" disabled>授予权限</button>
+              <button id="app-debug-revoke" class="btn btn-secondary" type="button" disabled>撤销权限</button>
+              <button id="app-debug-analyze" class="btn btn-secondary" type="button" data-allow-system="1" disabled>分析 APK</button>
+              <button id="app-debug-export" class="btn btn-secondary" type="button" data-allow-system="1" disabled>导出 APK</button>
+              <button id="app-debug-uninstall" class="btn btn-danger" type="button" disabled>卸载应用</button>
+            </div>
+          </div>
+          <p id="app-debug-system-hint" class="app-debug-system-hint" hidden>系统应用仅支持应用详情、分析 APK 与导出 APK，已禁用其他危险操作。</p>
+        </div>
+
+        <div class="card">
+          <div class="app-debug-header">
+            <h3>当前页面</h3>
+            <button id="app-debug-refresh" class="btn btn-primary" type="button">刷新页面</button>
+          </div>
+          <div id="app-debug-empty" class="alert alert-warning" hidden>没有找到已连接的设备。</div>
+          <div id="app-debug-info" class="app-debug-info" hidden>
+            <div class="app-debug-row">
+              <span class="app-debug-label">包名</span>
+              <code id="app-debug-package" class="app-debug-value copyable" data-tip="点击复制"></code>
+            </div>
+            <div class="app-debug-row">
+              <span class="app-debug-label">Activity</span>
+              <code id="app-debug-activity" class="app-debug-value copyable" data-tip="点击复制"></code>
+            </div>
+            <div id="app-debug-fragment-row" class="app-debug-row" hidden>
+              <span class="app-debug-label">Fragment</span>
+              <div id="app-debug-fragments" class="app-debug-fragments"></div>
             </div>
           </div>
         </div>
@@ -505,6 +569,38 @@
     <div class="app-modal-actions">
       <button type="button" class="btn app-modal-cancel" id="wireless-delete-cancel">取消</button>
       <button type="button" class="btn btn-danger" id="wireless-delete-confirm">删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="app-uninstall-modal" class="app-modal" hidden>
+  <div class="app-modal-backdrop" data-app-uninstall-dismiss></div>
+  <div class="app-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="app-uninstall-title">
+    <h3 id="app-uninstall-title">卸载应用</h3>
+    <p id="app-uninstall-message">卸载后将移除该应用及其数据。</p>
+    <div class="app-modal-actions">
+      <button type="button" class="btn app-modal-cancel" id="app-uninstall-cancel">取消</button>
+      <button type="button" class="btn btn-danger" id="app-uninstall-confirm">卸载</button>
+    </div>
+  </div>
+</div>
+
+<div id="app-picker-modal" class="app-modal" hidden>
+  <div class="app-modal-backdrop" data-app-picker-dismiss></div>
+  <div class="app-modal-dialog app-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="app-picker-title">
+    <h3 id="app-picker-title">选择应用</h3>
+    <div class="app-picker-toolbar">
+      <div class="app-picker-tabs" role="tablist">
+        <button type="button" class="sub-tab-button active" data-app-scope="thirdParty">第三方应用</button>
+        <button type="button" class="sub-tab-button" data-app-scope="system">系统应用</button>
+      </div>
+      <input id="app-picker-search" class="app-picker-search" type="text" placeholder="搜索包名..." autocomplete="off">
+    </div>
+    <p id="app-picker-desc" class="app-picker-desc">第三方应用支持全部调试操作。</p>
+    <div id="app-picker-list" class="app-picker-list"></div>
+    <div class="app-modal-actions">
+      <button type="button" class="btn btn-secondary" id="app-picker-refresh">刷新列表</button>
+      <button type="button" class="btn app-modal-cancel" id="app-picker-cancel">取消</button>
     </div>
   </div>
 </div>
