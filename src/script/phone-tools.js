@@ -173,7 +173,10 @@ function waitChild(child, timeoutMs) {
 async function interruptScreenRecord(deviceId, child) {
   try {
     await execAdb(
-      withDevice(deviceId, ['shell', 'kill -INT $(pidof screenrecord)']),
+      withDevice(deviceId, [
+        'shell',
+        'pids=$(pidof screenrecord 2>/dev/null); if [ -n "$pids" ]; then kill -INT $pids; else pkill -INT screenrecord 2>/dev/null || true; fi'
+      ]),
       mediaExecOptions({timeout: 5000})
     );
   } catch (error) {
@@ -186,23 +189,89 @@ async function assertMp4(localPath) {
   if (!stat || stat.size < 32) throw new Error('录屏文件为空，请稍后再停止');
   const fh = await fsp.open(localPath, 'r');
   try {
-    const head = Buffer.alloc(12);
-    await fh.read(head, 0, 12, 0);
-    if (head.toString('ascii', 4, 8) !== 'ftyp') throw new Error('录屏文件不完整');
-    const tailSize = Math.min(stat.size, 512 * 1024);
-    const tail = Buffer.alloc(tailSize);
-    await fh.read(tail, 0, tailSize, Math.max(0, stat.size - tailSize));
-    if (!tail.includes(Buffer.from('moov'))) throw new Error('录屏文件不完整，请再录一次');
+    const header = Buffer.alloc(16);
+    let offset = 0;
+    let firstBox = true;
+    let hasMoov = false;
+    let truncated = false;
+
+    for (let i = 0; i < 1024 && offset + 8 <= stat.size; i++) {
+      const toRead = Math.min(16, stat.size - offset);
+      const {bytesRead} = await fh.read(header, 0, toRead, offset);
+      if (bytesRead < 8) {
+        truncated = true;
+        break;
+      }
+
+      const rawSize = header.readUInt32BE(0);
+      const type = header.toString('ascii', 4, 8);
+      if (firstBox) {
+        if (type !== 'ftyp') throw new Error('录屏文件不完整');
+        firstBox = false;
+      }
+
+      let boxSize = rawSize;
+      if (rawSize === 1) {
+        if (bytesRead < 16) {
+          truncated = true;
+          break;
+        }
+        const bigSize = header.readBigUInt64BE(8);
+        if (bigSize < 16n || bigSize > BigInt(Number.MAX_SAFE_INTEGER)) {
+          truncated = true;
+          break;
+        }
+        boxSize = Number(bigSize);
+      } else if (rawSize === 0) {
+        boxSize = stat.size - offset;
+      } else if (rawSize < 8) {
+        truncated = true;
+        break;
+      }
+
+      if (offset + boxSize > stat.size) {
+        truncated = true;
+        break;
+      }
+      if (type === 'moov') hasMoov = true;
+      offset += boxSize;
+    }
+
+    if (!hasMoov || truncated) throw new Error('录屏文件不完整，请再录一次');
   } finally {
     await fh.close();
   }
 }
 
+function parseShowTouchesValue(text) {
+  return String(text || '').trim() === '1';
+}
+
+async function getShowTouches(deviceId) {
+  try {
+    const out = await execAdb(
+      withDevice(deviceId, ['shell', 'settings', 'get', 'system', 'show_touches']),
+      mediaExecOptions({timeout: 5000})
+    );
+    return parseShowTouchesValue(out);
+  } catch (error) {
+    return false;
+  }
+}
+
+async function setShowTouches(deviceId, enabled) {
+  await execAdb(
+    withDevice(deviceId, ['shell', 'settings', 'put', 'system', 'show_touches', enabled ? '1' : '0']),
+    mediaExecOptions({timeout: 5000})
+  );
+}
+
 let activeRecording = null;
 let lastRecordingPath = '';
 
-async function startScreenRecord(deviceId = null) {
+async function startScreenRecord(deviceId = null, options = {}) {
   if (activeRecording) throw new Error('正在录屏');
+  const opts = options && typeof options === 'object' ? options : {};
   const targetDeviceId = await requireDevice(deviceId);
   if (lastRecordingPath) {
     await fsp.unlink(lastRecordingPath).catch(() => {});
@@ -213,12 +282,22 @@ async function startScreenRecord(deviceId = null) {
     mediaExecOptions({timeout: 5000})
   ).catch(() => {});
 
+  let restoreShowTouches = false;
+  if (opts.showTouches) {
+    const prevShowTouches = await getShowTouches(targetDeviceId);
+    if (!prevShowTouches) {
+      await setShowTouches(targetDeviceId, true).catch(() => {});
+      restoreShowTouches = true;
+    }
+  }
+
   const child = spawnAdb(withDevice(targetDeviceId, ['shell', ...buildScreenRecordArgs(SCREEN_RECORD_REMOTE)]));
   const session = {
     child,
     deviceId: targetDeviceId,
     startedAt: Date.now(),
     stopRequested: false,
+    restoreShowTouches,
     stderr: '',
     finishPromise: null
   };
@@ -234,6 +313,9 @@ async function startScreenRecord(deviceId = null) {
   await delay(700);
   if (session.spawnError || child.exitCode != null) {
     if (child.exitCode == null) child.kill('SIGKILL');
+    if (session.restoreShowTouches) {
+      await setShowTouches(targetDeviceId, false).catch(() => {});
+    }
     if (activeRecording === session) activeRecording = null;
     throw new Error(explainScreenRecordError(session.stderr || (session.spawnError && session.spawnError.message)));
   }
@@ -265,7 +347,7 @@ async function finalizeRecording(session) {
         await waitChild(session.child, 2000);
       }
     }
-    const localPath = path.join(getTempDir(), `androbox-record-${process.pid}-${Date.now()}.mp4`);
+    const localPath = path.join(getTempDir(), defaultScreenRecordFileName());
     try {
       await execAdb(
         withDevice(session.deviceId, ['pull', SCREEN_RECORD_REMOTE, localPath]),
@@ -284,11 +366,18 @@ async function finalizeRecording(session) {
       elapsedMs
     };
   } catch (error) {
+    const stderr = String(session.stderr || '').trim();
+    if (stderr && (session.child.exitCode && session.child.exitCode !== 0 || /secure|virtual display|permission denied|not found/i.test(stderr))) {
+      throw new Error(explainScreenRecordError(stderr));
+    }
     if (!error.message || error.message === '未知错误') {
-      throw new Error(explainScreenRecordError(session.stderr));
+      throw new Error(explainScreenRecordError(stderr));
     }
     throw error;
   } finally {
+    if (session.restoreShowTouches) {
+      await setShowTouches(session.deviceId, false).catch(() => {});
+    }
     await execAdb(
       withDevice(session.deviceId, ['shell', 'rm', '-f', SCREEN_RECORD_REMOTE]),
       mediaExecOptions({timeout: 5000})
@@ -360,6 +449,8 @@ module.exports = {
   buildScreenRecordArgs,
   explainScreenRecordError,
   didHitRecordTimeLimit,
+  assertMp4,
+  parseShowTouchesValue,
   SCREEN_RECORD_BIT_RATE,
   SCREEN_RECORD_TIME_LIMIT_SEC,
   defaultScreenRecordFileName,

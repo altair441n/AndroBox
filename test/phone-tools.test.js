@@ -7,6 +7,8 @@ const {
   buildScreenRecordArgs,
   explainScreenRecordError,
   didHitRecordTimeLimit,
+  assertMp4,
+  parseShowTouchesValue,
   pickScreenshotSavePath,
   saveScreenshotPng,
   saveScreenRecord,
@@ -39,6 +41,82 @@ describe('screen record command', () => {
     assert.equal(didHitRecordTimeLimit(false, 174999), false);
     assert.equal(didHitRecordTimeLimit(false, 175000), true);
     assert.equal(didHitRecordTimeLimit(false, 180500), true);
+  });
+
+  it('parses settings get system show_touches output', () => {
+    assert.equal(parseShowTouchesValue('1\n'), true);
+    assert.equal(parseShowTouchesValue('0\n'), false);
+    assert.equal(parseShowTouchesValue('null\n'), false);
+    assert.equal(parseShowTouchesValue(''), false);
+  });
+
+  it('validates mp4 files with moov at the head or tail even when larger than 512KB', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'androbox-mp4-'));
+    const makeBox = (type, payloadSize) => {
+      const size = 8 + payloadSize;
+      const buf = Buffer.alloc(size);
+      buf.writeUInt32BE(size, 0);
+      buf.write(type, 4, 4, 'ascii');
+      return buf;
+    };
+    const makeLargeBox = (type, payloadSize) => {
+      const size = 16 + payloadSize;
+      const buf = Buffer.alloc(size);
+      buf.writeUInt32BE(1, 0);
+      buf.write(type, 4, 4, 'ascii');
+      buf.writeBigUInt64BE(BigInt(size), 8);
+      return buf;
+    };
+
+    try {
+      // Android fast-start MP4: ftyp -> moov -> free -> large mdat (> 512KB)
+      const fastStartPath = path.join(dir, 'fast-start.mp4');
+      await fsp.writeFile(fastStartPath, Buffer.concat([
+        makeBox('ftyp', 16),
+        makeBox('moov', 64),
+        makeBox('free', 32),
+        makeBox('mdat', 600 * 1024)
+      ]));
+      await assertMp4(fastStartPath);
+
+      // Tail-moov MP4 with 64-bit largesize mdat (> 512KB)
+      const tailMoovPath = path.join(dir, 'tail-moov.mp4');
+      await fsp.writeFile(tailMoovPath, Buffer.concat([
+        makeBox('ftyp', 16),
+        makeLargeBox('mdat', 600 * 1024),
+        makeBox('moov', 64)
+      ]));
+      await assertMp4(tailMoovPath);
+
+      // Fast-start MP4 with truncated trailing mdat
+      const truncatedMdatHeader = Buffer.alloc(8);
+      truncatedMdatHeader.writeUInt32BE(2048, 0);
+      truncatedMdatHeader.write('mdat', 4, 4, 'ascii');
+      const truncatedMdatPath = path.join(dir, 'truncated-mdat.mp4');
+      await fsp.writeFile(truncatedMdatPath, Buffer.concat([
+        makeBox('ftyp', 16),
+        makeBox('moov', 64),
+        truncatedMdatHeader,
+        Buffer.alloc(128)
+      ]));
+      await assert.rejects(() => assertMp4(truncatedMdatPath), /录屏文件不完整，请再录一次/);
+
+      // Incomplete MP4: ftyp -> free -> mdat without moov
+      const incompletePath = path.join(dir, 'incomplete.mp4');
+      await fsp.writeFile(incompletePath, Buffer.concat([
+        makeBox('ftyp', 16),
+        makeBox('free', 32),
+        makeBox('mdat', 64)
+      ]));
+      await assert.rejects(() => assertMp4(incompletePath), /录屏文件不完整，请再录一次/);
+
+      // Non-MP4 header
+      const invalidPath = path.join(dir, 'invalid.mp4');
+      await fsp.writeFile(invalidPath, Buffer.alloc(64, 0x41));
+      await assert.rejects(() => assertMp4(invalidPath), /录屏文件不完整/);
+    } finally {
+      await fsp.rm(dir, {recursive: true, force: true});
+    }
   });
 
   it('refuses to copy a file that is not the current recording', async () => {
