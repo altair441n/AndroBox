@@ -6,6 +6,7 @@ const device = require('./script/device');
 const settings = require('./script/settings');
 const yadb = require('./script/yadb');
 const phoneTools = require('./script/phone-tools');
+const appDebug = require('./script/app-debug');
 const files = require('./script/files');
 const utils = require('./script/utils.js');
 const pathGuard = require('./script/path-guard');
@@ -190,6 +191,24 @@ window.services = {
   pickScreenRecordSavePath: phoneTools.pickScreenRecordSavePath,
   readScreenRecord: phoneTools.readScreenRecord,
   saveScreenRecord: phoneTools.saveScreenRecord,
+
+  // 应用调试（前台页面与快捷操作）
+  getForegroundApp: appDebug.getForegroundApp,
+  getForegroundFragments: appDebug.getForegroundFragments,
+  listThirdPartyPackages: appDebug.listThirdPartyPackages,
+  listInstalledPackages: appDebug.listInstalledPackages,
+  forceStopApp: appDebug.forceStopApp,
+  restartApp: appDebug.restartApp,
+  clearAppData: appDebug.clearAppData,
+  clearAppDataAndRestart: appDebug.clearAppDataAndRestart,
+  openAppDetails: appDebug.openAppDetails,
+  uninstallApp: appDebug.uninstallApp,
+  grantAppPermissions: appDebug.grantAppPermissions,
+  revokeAppPermissions: appDebug.revokeAppPermissions,
+  inspectPackageApkPaths: appDebug.inspectPackageApkPaths,
+  pickExportApkSavePath: appDebug.pickExportApkSavePath,
+  exportAppApk: appDebug.exportAppApk,
+  pullAppApkForAnalyze: appDebug.pullAppApkForAnalyze,
 
   // 手机文件读写与受控传输
   listRemoteFiles: files.listRemoteFiles,

@@ -101,6 +101,11 @@
       "code": "phone_record",
       "explain": "手机录屏",
       "cmds": ["手机录屏"]
+    },
+    {
+      "code": "app_debug",
+      "explain": "应用调试",
+      "cmds": ["应用调试"]
     }
   ]
 }
