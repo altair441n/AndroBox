@@ -17,7 +17,8 @@ An Android development and debugging toolbox plugin for [uTools](https://www.u-t
 - **Phone Tools**:
   - **Clipboard Sync**: Send text to the phone clipboard, type directly into the focused input field, or fetch the phone clipboard back to the computer (up to 2,000 characters).
   - **Screenshot**: Preview captured screenshots inline, copy image contents directly, or save to a chosen location. Supports secure-screen capture on Android 11 and earlier when YADB is installed.
-  - **Screen Record**: Record at 4 Mbps for up to 3 minutes, continue recording when leaving the plugin window, and play back before saving.
+  - **Screen Record**: Record at 4 Mbps for up to 3 minutes with optional show-touches (enabled by default), continue recording when leaving the plugin window, and preview, copy the file, or save after stopping.
+  - **App Debug**: Pick installed third-party or system apps for quick ADB actions (restart, force stop, clear data, clear & restart, app details, grant/revoke runtime permissions, export `.apk`/`.apks`, pull & analyze APK, uninstall, with unsafe actions locked for system apps) and live-monitor the foreground package, Activity, and visible Fragments with click-to-copy.
 - **File Manager**: Browse `/sdcard` per device tab with folder/file creation, upload, download, delete, path copy, item locate, and per-device hidden-file visibility memory.
 - **Devices**: Monitor USB and wireless devices in real time, inspect device details, and switch the active target device.
 - **Settings & Wireless ADB**:
@@ -37,6 +38,7 @@ An Android development and debugging toolbox plugin for [uTools](https://www.u-t
 | Selected files/folders → `上传到手机` | Upload to phone `Download` folder | Runs silently with notification |
 | `手机截图` | Capture phone screenshot | Opens screenshot preview |
 | `手机录屏` | Record phone screen | Opens screen recorder |
+| `应用调试` | Debug apps and inspect foreground page | Opens app debug tab |
 
 ## Installation & Requirements
 
