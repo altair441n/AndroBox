@@ -42,7 +42,7 @@ async function readConfigObject(file) {
 
 // 从磁盘异步加载并写入内存缓存；getAdbPath 等读缓存
 async function loadConfig() {
-  if (configCache) return configCache;
+  if (configCache) return Object.assign({}, configCache);
   if (!configLoadPromise) {
     configLoadPromise = (async () => {
       try {
@@ -64,7 +64,8 @@ async function loadConfig() {
       configLoadPromise = null;
     });
   }
-  return configLoadPromise;
+  const loaded = await configLoadPromise;
+  return Object.assign({}, loaded);
 }
 
 function getCachedConfig() {

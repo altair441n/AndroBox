@@ -170,10 +170,18 @@ let adbAvailable = null;
 async function checkAdbStatus() {
   const adbStatus = document.getElementById('adb-status');
   if (!adbStatus) return;
-  ui.showLoading(adbStatus, '正在检查 ADB 环境...');
+  const loadingTimer = setTimeout(() => {
+    adbStatus.textContent = '';
+    const spinner = document.createElement('div');
+    spinner.className = 'loading';
+    const text = document.createElement('span');
+    text.textContent = '正在检查 ADB 环境...';
+    adbStatus.append(spinner, text);
+    adbStatus.className = 'alert alert-warning loading-active';
+  }, 120);
 
   const result = await services.checkAdbInPath();
-  ui.removeLoading(adbStatus);
+  clearTimeout(loadingTimer);
 
   adbAvailable = Boolean(result && result.installed);
   const configuredPath = (document.getElementById('adb-path')?.value || '').trim();
@@ -229,16 +237,33 @@ function updateInstallDeviceBanner(deviceId, deviceName) {
   }
 }
 
+let deviceLoadingTimer = 0;
+
+function clearDeviceLoadingTimer() {
+  if (!deviceLoadingTimer) return;
+  clearTimeout(deviceLoadingTimer);
+  deviceLoadingTimer = 0;
+}
+
 function renderDeviceState(state) {
   const deviceList = document.getElementById('device-list');
   if (!state) return;
 
   if (state.loading) {
-    if (!state.quiet && deviceList) {
-      ui.showLoading(deviceList, '正在加载设备列表...');
+    if (!state.quiet && deviceList && !deviceList.querySelector('.device-item')) {
+      clearDeviceLoadingTimer();
+      deviceLoadingTimer = setTimeout(() => {
+        deviceLoadingTimer = 0;
+        if (!deviceList.querySelector('.device-item')) {
+          deviceList.textContent = '';
+          ui.showLoading(deviceList, '正在加载设备列表...');
+        }
+      }, 120);
     }
     return;
   }
+
+  clearDeviceLoadingTimer();
 
   if (state.error) {
     if (!state.quiet && deviceList) {
@@ -850,7 +875,23 @@ function bindExecutablePicker(buttonId, inputId, title) {
   });
 }
 
-function persistAdbPath() {
+function showInvalidAdbStatus(reason) {
+  const adbStatus = document.getElementById('adb-status');
+  if (!adbStatus) return;
+  ui.removeLoading(adbStatus);
+  adbStatus.textContent = '';
+  const strong = document.createElement('strong');
+  strong.textContent = 'ADB 路径无效！';
+  adbStatus.appendChild(strong);
+  adbStatus.appendChild(document.createTextNode(
+    reason
+      ? ` ${reason}，请修改或清空以使用系统环境变量。`
+      : ' 请检查上方路径，或清空以使用系统环境变量。'
+  ));
+  adbStatus.className = 'alert alert-danger';
+}
+
+function persistAdbPath(options = {}) {
   const input = document.getElementById('adb-path');
   if (!input) return Promise.resolve();
   const next = input.value.trim();
@@ -858,16 +899,24 @@ function persistAdbPath() {
   syncClearAdbPathButton();
   return services.loadConfig().then(async config => {
     const previous = String(config.adbPath || '').trim();
-    if (previous === next && !Object.prototype.hasOwnProperty.call(config, 'screenshotDir')) return;
-    if (next) config.adbPath = next;
-    else delete config.adbPath;
-    delete config.screenshotDir;
+    const statusEl = document.getElementById('adb-status');
+    const hadInvalidBanner = Boolean(statusEl && statusEl.classList.contains('alert-danger'));
+    if (previous === next && !Object.prototype.hasOwnProperty.call(config, 'screenshotDir')) {
+      if (hadInvalidBanner) await checkAdbStatus();
+      return;
+    }
+    const nextConfig = Object.assign({}, config);
+    if (next) nextConfig.adbPath = next;
+    else delete nextConfig.adbPath;
+    delete nextConfig.screenshotDir;
     try {
-      await services.saveConfig(config);
+      await services.saveConfig(nextConfig);
     } catch (error) {
-      input.value = previous;
-      syncClearAdbPathButton();
-      throw error;
+      showInvalidAdbStatus(error && error.message);
+      if (!options.silentIfAlreadyInvalid || !hadInvalidBanner) {
+        ui.showToast(error && error.message ? error.message : '保存 ADB 路径失败');
+      }
+      return;
     }
     if (typeof services.stopDeviceMonitor === 'function') services.stopDeviceMonitor();
     if (typeof services.startDeviceMonitor === 'function') services.startDeviceMonitor();
@@ -1740,7 +1789,14 @@ function bindEvents() {
   bindExecutablePicker('select-adb-path', 'adb-path', '选择 ADB 可执行文件');
   const adbPathInput = document.getElementById('adb-path');
   adbPathInput.addEventListener('input', syncClearAdbPathButton);
-  adbPathInput.addEventListener('change', persistAdbPath);
+  adbPathInput.addEventListener('keydown', function (event) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      persistAdbPath();
+    }
+  });
+  adbPathInput.addEventListener('change', () => persistAdbPath({silentIfAlreadyInvalid: true}));
   document.getElementById('clear-adb-path').addEventListener('click', function () {
     if (!adbPathInput || !adbPathInput.value) return;
     adbPathInput.value = '';
