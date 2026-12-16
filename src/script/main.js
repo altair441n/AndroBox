@@ -862,7 +862,13 @@ function persistAdbPath() {
     if (next) config.adbPath = next;
     else delete config.adbPath;
     delete config.screenshotDir;
-    await services.saveConfig(config);
+    try {
+      await services.saveConfig(config);
+    } catch (error) {
+      input.value = previous;
+      syncClearAdbPathButton();
+      throw error;
+    }
     if (typeof services.stopDeviceMonitor === 'function') services.stopDeviceMonitor();
     if (typeof services.startDeviceMonitor === 'function') services.startDeviceMonitor();
     await checkAdbStatus();

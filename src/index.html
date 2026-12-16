@@ -55,8 +55,8 @@
         <div class="form-group">
           <div class="drop-zone" id="install-drop-zone">
             <span class="drop-zone-prompt">将 APK 文件拖放到此处或</span>
-            <button id="select-install-apk" class="btn btn-primary" style="min-width:120px;width:auto;display:inline-block;">选择文件</button>
-            <button id="reinstall-apk-btn" class="btn btn-success" disabled style="margin-left:8px; display:none; min-width:120px;width:auto;">重新安装</button>
+            <button id="select-install-apk" class="btn btn-primary drop-zone-btn">选择文件</button>
+            <button id="reinstall-apk-btn" class="btn btn-success drop-zone-btn drop-zone-btn-secondary" disabled style="display: none;">重新安装</button>
             <div id="selected-install-file" class="mt-2 selected-file"></div>
           </div>
         </div>
@@ -99,8 +99,8 @@
         <div class="form-group">
           <div class="drop-zone" id="analyze-drop-zone">
             <span class="drop-zone-prompt">将 APK 文件拖放到此处或</span>
-            <button id="select-analyze-apk" class="btn btn-primary" style="min-width:120px;width:auto;display:inline-block;">选择文件</button>
-            <button id="reanalyze-apk-btn" class="btn btn-success" disabled style="margin-left:8px; display:none; min-width:120px;width:auto;">重新分析</button>
+            <button id="select-analyze-apk" class="btn btn-primary drop-zone-btn">选择文件</button>
+            <button id="reanalyze-apk-btn" class="btn btn-success drop-zone-btn drop-zone-btn-secondary" disabled style="display: none;">重新分析</button>
             <div id="selected-analyze-file" class="mt-2 selected-file"></div>
           </div>
         </div>
@@ -377,8 +377,8 @@
           <div class="alert alert-warning">正在加载设备列表...</div>
         </div>
 
-        <div style="text-align: center;">
-          <button id="refresh-devices" class="btn btn-primary" style="display: inline-block; width: auto; min-width: 120px;">刷新设备</button>
+        <div class="device-list-actions">
+          <button id="refresh-devices" class="btn btn-primary drop-zone-btn">刷新设备</button>
         </div>
       </div>
     </div>
@@ -605,8 +605,8 @@
     <p id="app-picker-desc" class="app-picker-desc">第三方应用支持全部调试操作。</p>
     <div id="app-picker-list" class="app-picker-list"></div>
     <div class="app-modal-actions">
-      <button type="button" class="btn btn-secondary" id="app-picker-refresh">刷新列表</button>
       <button type="button" class="btn app-modal-cancel" id="app-picker-cancel">取消</button>
+      <button type="button" class="btn btn-secondary" id="app-picker-refresh">刷新列表</button>
     </div>
   </div>
 </div>

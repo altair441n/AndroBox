@@ -951,6 +951,19 @@ th {
   color: var(--text-muted);
 }
 
+.drop-zone-btn {
+  min-width: 120px;
+  width: auto;
+}
+
+.drop-zone-btn-secondary {
+  margin-left: 8px;
+}
+
+.device-list-actions {
+  text-align: center;
+}
+
 .selected-file {
   margin-top: 8px;
   font-family: var(--mono);
@@ -2314,7 +2327,7 @@ th {
   color: var(--text);
   background-color: var(--surface-subtle);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   outline: none;
 }
 
