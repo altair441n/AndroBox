@@ -129,7 +129,7 @@ async function guardedPathExists(filePath) {
 }
 
 // 在 uTools 环境中，将最小必要的本机能力封装附加到 window.services
-window.services = {
+window.services = Object.freeze({
   // 环境、路径与宿主桥接
   loadEnvPath: utils.loadEnvPath,
   getPlatform: utils.getPlatform,
@@ -226,7 +226,7 @@ window.services = {
   pickFileUploadPaths: files.pickFileUploadPaths,
   uploadLocalFilesToDir: files.uploadLocalFilesToDir,
   uploadToPhoneDownload: files.uploadToPhoneDownload
-};
+});
 
 // 预热配置与 PATH。init 里仍 await loadConfig；ADB 检查挂在 pathReady 之后
 Promise.all([
