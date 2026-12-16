@@ -104,28 +104,88 @@
     return '覆盖';
   }
 
-  function planDownloadName(name, existingNames, mode) {
-    const taken = new Set(existingNames || []);
-    if (mode === 'copy' && taken.has(name)) return uploadCopyName(name, taken);
-    return name;
+  function pruneNestedEntries(entries) {
+    const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+    const pathOf = item => normalizeRemotePath(typeof item === 'string' ? item : item.remotePath);
+    const selectedPaths = new Set(list.map(pathOf));
+    const seen = new Set();
+    return list.filter(item => {
+      const current = pathOf(item);
+      if (seen.has(current)) return false;
+      let cursor = parentRemotePath(current);
+      while (cursor && cursor !== '/') {
+        if (selectedPaths.has(cursor)) return false;
+        cursor = parentRemotePath(cursor);
+      }
+      seen.add(current);
+      return true;
+    });
   }
 
-  function downloadConflictMessage(item) {
-    if (item.directory) {
-      return `「${item.name}」已存在。将覆盖其中的同名文件，电脑上多出的文件会保留。副本将保存为「${item.copyName}」。`;
+  function planDownloadNames(entries, existingNames, mode) {
+    const taken = new Set(existingNames || []);
+    const batchUsed = new Set();
+    const plan = [];
+    (Array.isArray(entries) ? entries : []).forEach(item => {
+      if (!item) return;
+      const entry = item.entry || item;
+      const name = String(entry && entry.name || '');
+      if (!name || name === '.' || name === '..' || /[/\\\0]/.test(name)) {
+        throw new Error('非法文件名');
+      }
+      let localName = name;
+      if (batchUsed.has(localName)) {
+        localName = uploadCopyName(name, taken);
+      } else if (taken.has(localName) && mode === 'copy') {
+        localName = uploadCopyName(name, taken);
+      }
+      taken.add(localName);
+      batchUsed.add(localName);
+      plan.push({
+        remotePath: item.remotePath,
+        name,
+        kind: entry.kind,
+        localName
+      });
+    });
+    return plan;
+  }
+
+  function downloadConflictMessage(conflicts) {
+    const list = Array.isArray(conflicts) ? conflicts : (conflicts ? [conflicts] : []);
+    if (list.length === 1) {
+      const item = list[0];
+      if (item.directory) {
+        return `「${item.name}」已存在。将覆盖其中的同名文件，电脑上多出的文件会保留。副本将保存为「${item.copyName}」。`;
+      }
+      return `「${item.name}」已存在。将覆盖原内容，副本将保存为「${item.copyName}」。`;
     }
-    return `「${item.name}」已存在。将覆盖原内容，副本将保存为「${item.copyName}」。`;
+    const folders = list.filter(item => item.directory);
+    const replacingFiles = list.length - folders.length;
+    const preview = list.slice(0, 3).map(item => `「${item.name}」保存为「${item.copyName}」`).join('，');
+    const rest = list.length > 3 ? `，等 ${list.length} 项` : '';
+    if (folders.length && !replacingFiles) {
+      return `有同名文件夹，将覆盖其中的同名文件，电脑上多出的文件会保留。副本将${preview}${rest}。`;
+    }
+    if (folders.length && replacingFiles) {
+      return `有同名项目。文件会覆盖原内容，文件夹会覆盖其中的同名文件，电脑上多出的文件会保留。副本将${preview}${rest}。`;
+    }
+    return `有同名项目，将覆盖原内容。副本将${preview}${rest}。`;
   }
 
   function refreshTargetPaths(selected, expandedPaths) {
     const expanded = expandedPaths || [];
-    if (!selected) return [DEFAULT_REMOTE_DIR, ...expanded];
-    const target = selected.entry.kind === 'dir' || selected.entry.kind === 'link'
-      ? selected.remotePath
-      : selected.parent;
-    const paths = [target];
-    expanded.forEach(item => {
-      if (item === target || String(item).startsWith(`${target}/`)) paths.push(item);
+    const items = Array.isArray(selected) ? selected.filter(Boolean) : (selected ? [selected] : []);
+    if (!items.length) return [DEFAULT_REMOTE_DIR, ...expanded];
+    const paths = [];
+    items.forEach(item => {
+      const target = item.entry.kind === 'dir' || item.entry.kind === 'link'
+        ? item.remotePath
+        : item.parent;
+      paths.push(target);
+      expanded.forEach(exp => {
+        if (exp === target || String(exp).startsWith(`${target}/`)) paths.push(exp);
+      });
     });
     return [...new Set(paths.map(item => normalizeRemotePath(item)))];
   }
@@ -221,6 +281,7 @@
       deviceId: null,
       expanded: Object.create(null),
       selection: Object.create(null),
+      selectionAnchor: Object.create(null),
       loadingPath: null,
       error: null,
       requestId: 0,
@@ -254,11 +315,18 @@
       return fileBrowser.expanded[deviceId];
     }
 
-    function selectedEntry() {
-      const remotePath = fileBrowser.selection[fileBrowser.deviceId];
-      if (!remotePath) return null;
+    function selectionSet(deviceId = fileBrowser.deviceId) {
+      if (!deviceId) return new Set();
+      if (!(fileBrowser.selection[deviceId] instanceof Set)) {
+        fileBrowser.selection[deviceId] = new Set();
+      }
+      return fileBrowser.selection[deviceId];
+    }
+
+    function resolveCachedEntry(deviceId, remotePath) {
+      if (!deviceId || !remotePath) return null;
       const parent = parentRemotePath(remotePath);
-      const cached = services.getCachedFileList(fileBrowser.deviceId, parent);
+      const cached = services.getCachedFileList(deviceId, parent);
       if (!cached) return null;
       const name = remotePath.slice(parent === '/' ? 1 : parent.length + 1);
       const entry = cached.entries.find(item => item.name === name);
@@ -266,11 +334,46 @@
       return {entry, parent, remotePath};
     }
 
+    function selectedEntries() {
+      const deviceId = fileBrowser.deviceId;
+      if (!deviceId) return [];
+      const resolved = [];
+      selectionSet(deviceId).forEach(remotePath => {
+        const item = resolveCachedEntry(deviceId, remotePath);
+        if (item) resolved.push(item);
+      });
+      return resolved;
+    }
+
+    function activeSelectedEntry() {
+      const deviceId = fileBrowser.deviceId;
+      const items = selectedEntries();
+      if (!items.length) return null;
+      const anchor = fileBrowser.selectionAnchor[deviceId];
+      if (anchor) {
+        const matched = items.find(item => item.remotePath === anchor);
+        if (matched) return matched;
+      }
+      return items[items.length - 1];
+    }
+
+    function getVisibleRowPaths() {
+      const rows = document.getElementById('file-list');
+      if (!rows) return [];
+      return [...rows.querySelectorAll('.file-row[data-path]')].map(row => row.dataset.path);
+    }
+
     function uploadDirectory() {
-      const selected = selectedEntry();
-      if (!selected) return DEFAULT_REMOTE_DIR;
-      if (selected.entry.kind === 'dir' || selected.entry.kind === 'link') return selected.remotePath;
-      return selected.parent;
+      const selected = selectedEntries();
+      if (!selected.length) return DEFAULT_REMOTE_DIR;
+      if (selected.length === 1) {
+        const item = selected[0];
+        if (item.entry.kind === 'dir' || item.entry.kind === 'link') return item.remotePath;
+        return item.parent;
+      }
+      const firstParent = selected[0].parent;
+      if (selected.every(item => item.parent === firstParent)) return firstParent;
+      return DEFAULT_REMOTE_DIR;
     }
 
     function setFilePanels(hasDevices) {
@@ -283,16 +386,26 @@
     }
 
     function syncFileActionState() {
-      const selected = Boolean(selectedEntry());
+      const selected = selectedEntries();
+      const countNum = selected.length;
+      const hasSelected = countNum > 0;
+      const isMulti = countNum > 1;
       const hasDevice = Boolean(fileBrowser.deviceId);
+      const mkdir = document.getElementById('file-mkdir');
       const pull = document.getElementById('file-pull');
       const push = document.getElementById('file-push');
       const remove = document.getElementById('file-delete');
       const locate = document.getElementById('file-locate');
-      if (pull) pull.disabled = !selected;
-      if (push) push.disabled = !hasDevice;
-      if (remove) remove.disabled = !selected;
-      if (locate) locate.disabled = !selected;
+      if (mkdir) mkdir.disabled = !hasDevice || isMulti;
+      if (pull) pull.disabled = !hasSelected;
+      if (push) push.disabled = !hasDevice || isMulti;
+      if (remove) remove.disabled = !hasSelected;
+      if (locate) locate.disabled = countNum !== 1;
+
+      const bar = document.getElementById('file-selection-bar');
+      const count = document.getElementById('file-selection-count');
+      if (bar) bar.hidden = !(hasDevice && isMulti);
+      if (count) count.textContent = `已选 ${countNum} 项`;
     }
 
     function forgetExpandedUnder(remotePath) {
@@ -335,17 +448,25 @@
     }
 
     function openFileDeleteModal() {
-      const selected = selectedEntry();
+      const selected = pruneNestedEntries(selectedEntries());
       const modal = document.getElementById('file-delete-modal');
       const message = document.getElementById('file-delete-message');
-      if (!fileBrowser.deviceId || !selected || !modal || !message) {
+      if (!fileBrowser.deviceId || !selected.length || !modal || !message) {
         showToast('请先选择要删除的文件');
         return;
       }
       fileBrowser.pendingDelete = selected;
-      message.textContent = selected.entry.kind === 'dir'
-        ? `确定删除文件夹「${selected.entry.name}」吗？里面的内容会一起删除，且无法恢复。`
-        : `确定删除「${selected.entry.name}」吗？删除后无法恢复。`;
+      if (selected.length === 1) {
+        const target = selected[0];
+        message.textContent = target.entry.kind === 'dir'
+          ? `确定删除文件夹「${target.entry.name}」吗？里面的内容会一起删除，且无法恢复。`
+          : `确定删除「${target.entry.name}」吗？删除后无法恢复。`;
+      } else {
+        const hasDir = selected.some(item => item.entry.kind === 'dir');
+        message.textContent = hasDir
+          ? `确定删除选中的 ${selected.length} 项吗？包含文件夹，里面的内容会一起删除，且无法恢复。`
+          : `确定删除选中的 ${selected.length} 项吗？删除后无法恢复。`;
+      }
       openModal(modal);
       requestAnimationFrame(() => {
         const cancel = document.getElementById('file-delete-cancel');
@@ -377,8 +498,12 @@
     function renderStatusRow(message, depth, danger) {
       const row = document.createElement('div');
       row.className = danger ? 'file-status is-danger' : 'file-status';
-      row.style.paddingLeft = `${8 + depth * 18}px`;
-      row.textContent = message;
+      row.dataset.depth = String(depth);
+      row.style.paddingLeft = `${30 + depth * 18}px`;
+      const text = document.createElement('span');
+      text.className = 'file-status-text';
+      text.textContent = message;
+      row.appendChild(text);
       return row;
     }
 
@@ -425,7 +550,7 @@
       const deviceId = fileBrowser.deviceId;
       const cached = services.getCachedFileList(deviceId, parentPath);
       if (!cached) return;
-      const selectedPath = fileBrowser.selection[deviceId] || '';
+      const selSet = selectionSet(deviceId);
       const expanded = expandedSet();
       const visible = cached.entries.filter(entryVisible);
       if (!visible.length) {
@@ -445,7 +570,7 @@
           expanded.delete(remotePath);
           open = false;
         }
-        container.appendChild(renderTreeRow(entry, remotePath, depth, open, remotePath === selectedPath));
+        container.appendChild(renderTreeRow(entry, remotePath, depth, open, selSet.has(remotePath)));
         if ((entry.kind !== 'dir' && entry.kind !== 'link') || !open) return;
         if (loadingHere && !child) {
           container.appendChild(renderStatusRow('正在读取...', depth + 1, false));
@@ -463,7 +588,8 @@
       if (!list || !fileBrowser.deviceId) return;
       const deviceId = fileBrowser.deviceId;
       const root = services.getCachedFileList(deviceId, DEFAULT_REMOTE_DIR);
-      const selectedPath = fileBrowser.selection[deviceId] || '';
+      const active = activeSelectedEntry();
+      const selectedPath = active ? active.remotePath : '';
       const previousScroll = list.scrollTop;
       let selectionAnchor = null;
       if (options.keepSelectionAnchor && selectedPath) {
@@ -501,7 +627,7 @@
 
     function nodeDepth(node) {
       if (node.classList.contains('file-status')) {
-        return Math.round((parseFloat(node.style.paddingLeft) - 8) / 18);
+        return Number(node.dataset.depth) || 0;
       }
       const cell = node.querySelector('.file-name-cell');
       return cell ? Math.round(parseFloat(cell.style.paddingLeft) / 18) : 0;
@@ -532,7 +658,10 @@
       const open = expandedSet().has(remotePath);
       setTwistOpen(row, open);
       removeDescendants(row);
-      if (!open) return true;
+      if (!open) {
+        syncFileActionState();
+        return true;
+      }
       const fragment = document.createDocumentFragment();
       const depth = nodeDepth(row);
       const cached = services.getCachedFileList(fileBrowser.deviceId, remotePath);
@@ -544,6 +673,7 @@
         appendBranch(fragment, remotePath, depth + 1);
       }
       row.after(fragment);
+      syncFileActionState();
       return true;
     }
 
@@ -674,7 +804,7 @@
     }
 
     async function refreshSelection() {
-      await refreshPaths(refreshTargetPaths(selectedEntry(), expandedSet()));
+      await refreshPaths(refreshTargetPaths(selectedEntries(), expandedSet()));
     }
 
     function syncFileDevices(preferredId) {
@@ -735,13 +865,22 @@
     function openFileMenu(x, y) {
       const menu = document.getElementById('file-context-menu');
       if (!menu) return;
-      const selected = selectedEntry();
+      const selectedCount = selectedEntries().length;
+      const hasSelected = selectedCount > 0;
+      const isMulti = selectedCount > 1;
+      const hasDevice = Boolean(fileBrowser.deviceId);
+      const create = menu.querySelector('[data-action="new"]');
+      const createFile = menu.querySelector('[data-action="new-file"]');
+      const createDir = menu.querySelector('[data-action="new-dir"]');
       const download = menu.querySelector('[data-action="download"]');
       const upload = menu.querySelector('[data-action="upload"]');
       const remove = menu.querySelector('[data-action="delete"]');
-      if (download) download.disabled = !selected;
-      if (upload) upload.disabled = !fileBrowser.deviceId;
-      if (remove) remove.disabled = !selected;
+      if (create) create.disabled = !hasDevice || isMulti;
+      if (createFile) createFile.disabled = !hasDevice || isMulti;
+      if (createDir) createDir.disabled = !hasDevice || isMulti;
+      if (download) download.disabled = !hasSelected;
+      if (upload) upload.disabled = !hasDevice || isMulti;
+      if (remove) remove.disabled = !hasSelected;
       const branch = menu.querySelector('.file-menu-branch');
       if (branch) branch.classList.remove('is-open');
       const submenu = menu.querySelector('.file-submenu');
@@ -771,22 +910,24 @@
       area.remove();
     }
 
-    async function chooseDownloadTarget(localDir, entry) {
-      const inspected = await services.inspectDownloadTarget(localDir, entry);
-      if (!inspected.conflict) return inspected.localName;
-      const mode = await openUploadConflictModal(
-        downloadConflictMessage(inspected),
-        uploadConflictAction([inspected]),
-        '下载'
-      );
-      if (!mode) return null;
-      return planDownloadName(inspected.name, inspected.existingNames, mode);
+    async function chooseDownloadPlan(localDir, entries) {
+      const inspected = await services.inspectDownloadTargets(localDir, entries);
+      let mode = 'replace';
+      if (inspected.conflicts.length) {
+        mode = await openUploadConflictModal(
+          downloadConflictMessage(inspected.conflicts),
+          uploadConflictAction(inspected.conflicts),
+          '下载'
+        );
+        if (!mode) return null;
+      }
+      return planDownloadNames(entries, inspected.existingNames, mode);
     }
 
     function downloadSelected() {
       const deviceId = fileBrowser.deviceId;
-      const selected = selectedEntry();
-      if (!deviceId || !selected) {
+      const selected = pruneNestedEntries(selectedEntries());
+      if (!deviceId || !selected.length) {
         showToast('请先选择文件');
         return;
       }
@@ -798,17 +939,11 @@
         return;
       }
       if (!localDir) return;
-      chooseDownloadTarget(localDir, selected.entry).then(localName => {
-        if (!localName) return;
+      chooseDownloadPlan(localDir, selected).then(plan => {
+        if (!plan || !plan.length) return;
         return runFileAction(document.getElementById('file-pull'), async () => {
-          await services.downloadRemoteEntry(
-            deviceId,
-            selected.remotePath,
-            localDir,
-            localName,
-            selected.entry.kind
-          );
-          showToast('已下载到电脑');
+          await services.downloadRemoteEntries(deviceId, localDir, plan);
+          showToast(plan.length === 1 ? '已下载到电脑' : `已下载 ${plan.length} 项到电脑`);
         });
       }).catch(error => {
         showToast(error.message || '下载失败', 2200);
@@ -921,7 +1056,7 @@
     }
 
     function revealSelection() {
-      const selected = selectedEntry();
+      const selected = activeSelectedEntry();
       if (!selected) return;
       const list = document.getElementById('file-list');
       if (!list) return;
@@ -939,23 +1074,99 @@
       if (row) scrollRowIntoList(row);
     }
 
-    function selectFileRow(remotePath) {
-      fileBrowser.selection[fileBrowser.deviceId] = remotePath;
-      paintFileSelection(remotePath);
+    function selectSingleRow(remotePath) {
+      const deviceId = fileBrowser.deviceId;
+      if (!deviceId) return;
+      const selSet = selectionSet(deviceId);
+      selSet.clear();
+      if (remotePath) {
+        selSet.add(remotePath);
+        fileBrowser.selectionAnchor[deviceId] = remotePath;
+      } else {
+        delete fileBrowser.selectionAnchor[deviceId];
+      }
+      paintFileSelection();
+    }
+
+    function toggleFileRow(remotePath) {
+      const deviceId = fileBrowser.deviceId;
+      if (!deviceId || !remotePath) return;
+      const selSet = selectionSet(deviceId);
+      if (selSet.has(remotePath)) selSet.delete(remotePath);
+      else selSet.add(remotePath);
+      fileBrowser.selectionAnchor[deviceId] = remotePath;
+      paintFileSelection();
+    }
+
+    function selectRangeTo(remotePath, additive) {
+      const deviceId = fileBrowser.deviceId;
+      if (!deviceId || !remotePath) return;
+      const visiblePaths = getVisibleRowPaths();
+      const toIndex = visiblePaths.indexOf(remotePath);
+      const anchor = fileBrowser.selectionAnchor[deviceId];
+      const fromIndex = anchor ? visiblePaths.indexOf(anchor) : -1;
+      if (toIndex < 0 || fromIndex < 0) {
+        if (additive) toggleFileRow(remotePath);
+        else selectSingleRow(remotePath);
+        return;
+      }
+      const start = Math.min(fromIndex, toIndex);
+      const end = Math.max(fromIndex, toIndex);
+      const selSet = selectionSet(deviceId);
+      if (!additive) selSet.clear();
+      for (let i = start; i <= end; i += 1) {
+        selSet.add(visiblePaths[i]);
+      }
+      paintFileSelection();
+    }
+
+    function selectAllVisible(forceSelect) {
+      const deviceId = fileBrowser.deviceId;
+      if (!deviceId) return;
+      const visiblePaths = getVisibleRowPaths();
+      if (!visiblePaths.length) return;
+      const selSet = selectionSet(deviceId);
+      const allSelected = visiblePaths.every(item => selSet.has(item));
+      if (!forceSelect && allSelected) {
+        selSet.clear();
+        delete fileBrowser.selectionAnchor[deviceId];
+      } else {
+        visiblePaths.forEach(item => selSet.add(item));
+        fileBrowser.selectionAnchor[deviceId] = visiblePaths[visiblePaths.length - 1];
+      }
+      paintFileSelection();
     }
 
     function clearFileSelection() {
-      delete fileBrowser.selection[fileBrowser.deviceId];
-      paintFileSelection('');
+      const deviceId = fileBrowser.deviceId;
+      if (deviceId) {
+        selectionSet(deviceId).clear();
+        delete fileBrowser.selectionAnchor[deviceId];
+      }
+      paintFileSelection();
     }
 
-    function paintFileSelection(remotePath) {
+    function paintFileSelection() {
       const rows = document.getElementById('file-list');
       if (!rows) return;
+      const selSet = selectionSet();
       rows.querySelectorAll('.file-row[data-path]').forEach(row => {
-        row.classList.toggle('is-selected', Boolean(remotePath) && row.dataset.path === remotePath);
+        row.classList.toggle('is-selected', selSet.has(row.dataset.path));
       });
       syncFileActionState();
+    }
+
+    function forgetSelectionUnder(deviceId, remotePaths) {
+      const selSet = selectionSet(deviceId);
+      remotePaths.forEach(target => {
+        [...selSet].forEach(item => {
+          if (item === target || item.startsWith(`${target}/`)) selSet.delete(item);
+        });
+        const anchor = fileBrowser.selectionAnchor[deviceId];
+        if (anchor && (anchor === target || anchor.startsWith(`${target}/`))) {
+          delete fileBrowser.selectionAnchor[deviceId];
+        }
+      });
     }
 
     let deselectTimer = 0;
@@ -983,16 +1194,27 @@
         const row = event.target.closest('.file-row[data-path]');
         if (!row || !list.contains(row) || event.detail > 1) return;
         const rowPath = row.dataset.path;
-        if (fileBrowser.selection[fileBrowser.deviceId] === rowPath) {
-          const deviceId = fileBrowser.deviceId;
-          clearTimeout(deselectTimer);
+        clearTimeout(deselectTimer);
+        if (event.shiftKey) {
+          selectRangeTo(rowPath, event.metaKey || event.ctrlKey);
+          return;
+        }
+        if (event.metaKey || event.ctrlKey) {
+          toggleFileRow(rowPath);
+          return;
+        }
+        const deviceId = fileBrowser.deviceId;
+        const selSet = selectionSet(deviceId);
+        if (selSet.size === 1 && selSet.has(rowPath)) {
           deselectTimer = setTimeout(() => {
-            if (fileBrowser.deviceId === deviceId && fileBrowser.selection[deviceId] === rowPath) clearFileSelection();
+            const current = selectionSet(deviceId);
+            if (fileBrowser.deviceId === deviceId && current.size === 1 && current.has(rowPath)) {
+              clearFileSelection();
+            }
           }, 280);
           return;
         }
-        clearTimeout(deselectTimer);
-        selectFileRow(rowPath);
+        selectSingleRow(rowPath);
       });
       list.addEventListener('dblclick', event => {
         clearTimeout(deselectTimer);
@@ -1006,11 +1228,24 @@
         if (!fileBrowser.deviceId || !list.contains(event.target)) return;
         event.preventDefault();
         const row = event.target.closest('.file-row[data-path]');
-        if (row && list.contains(row)) selectFileRow(row.dataset.path);
+        if (row && list.contains(row) && !selectionSet().has(row.dataset.path)) {
+          selectSingleRow(row.dataset.path);
+        }
         openFileMenu(event.clientX, event.clientY);
       });
       list.addEventListener('scroll', closeFileMenu);
     }
+
+    document.addEventListener('keydown', event => {
+      if (!isFilesTabActive() || !fileBrowser.deviceId) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (String(event.key || '').toLowerCase() !== 'a') return;
+      if (document.querySelector('.app-modal:not([hidden])')) return;
+      const target = event.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      event.preventDefault();
+      selectAllVisible(true);
+    });
 
     const filesTab = document.querySelector('.tab-button[data-tab="files"]');
     if (filesTab) {
@@ -1060,7 +1295,10 @@
           else await services.ensureRemoteDir(deviceId, remotePath);
           closeFileMkdirModal();
           revealHiddenNames([name]);
-          fileBrowser.selection[deviceId] = remotePath;
+          const selSet = selectionSet(deviceId);
+          selSet.clear();
+          selSet.add(remotePath);
+          fileBrowser.selectionAnchor[deviceId] = remotePath;
           if (parent !== DEFAULT_REMOTE_DIR) expandedSet().add(parent);
           await loadDirectory(parent, {refresh: true});
           showToast(creatingFile ? '已新建文件' : '已新建文件夹');
@@ -1084,19 +1322,31 @@
       document.getElementById('file-delete-cancel').addEventListener('click', closeFileDeleteModal);
       deleteModal.querySelector('[data-file-delete-dismiss]').addEventListener('click', closeFileDeleteModal);
       document.getElementById('file-delete-confirm').addEventListener('click', () => {
-        const pending = fileBrowser.pendingDelete;
+        const pending = Array.isArray(fileBrowser.pendingDelete) ? fileBrowser.pendingDelete : [];
         const deviceId = fileBrowser.deviceId;
-        if (!pending || !deviceId) return;
+        if (!pending.length || !deviceId) return;
+        const pendingPaths = pending.map(item => item.remotePath);
         runFileAction(document.getElementById('file-delete-confirm'), async () => {
-          await services.removeRemoteEntry(deviceId, pending.remotePath);
-          closeFileDeleteModal();
-          const current = fileBrowser.selection[deviceId];
-          if (current === pending.remotePath || (current && current.startsWith(`${pending.remotePath}/`))) {
-            delete fileBrowser.selection[deviceId];
+          let removedPaths = [];
+          try {
+            removedPaths = await services.removeRemoteEntries(deviceId, pendingPaths);
+          } catch (error) {
+            removedPaths = Array.isArray(error.removedPaths) ? error.removedPaths : [];
+            if (removedPaths.length) {
+              closeFileDeleteModal();
+              forgetSelectionUnder(deviceId, removedPaths);
+              removedPaths.forEach(item => forgetExpandedUnder(item));
+              const parents = [...new Set(removedPaths.map(item => parentRemotePath(item)))];
+              await refreshPaths(parents);
+            }
+            throw error;
           }
-          forgetExpandedUnder(pending.remotePath);
-          await loadDirectory(pending.parent, {refresh: true});
-          showToast('已删除');
+          closeFileDeleteModal();
+          forgetSelectionUnder(deviceId, removedPaths);
+          removedPaths.forEach(item => forgetExpandedUnder(item));
+          const parents = [...new Set(pending.map(item => item.parent))];
+          await refreshPaths(parents);
+          showToast(removedPaths.length === 1 ? '已删除' : `已删除 ${removedPaths.length} 项`);
         });
       });
     }
@@ -1113,6 +1363,10 @@
         renderTree({keepSelectionAnchor: true});
       });
     }
+    const clearSelectionBtn = document.getElementById('file-clear-selection');
+    if (clearSelectionBtn) {
+      clearSelectionBtn.addEventListener('click', clearFileSelection);
+    }
     document.getElementById('file-pull').addEventListener('click', downloadSelected);
     document.getElementById('file-push').addEventListener('click', uploadSelected);
 
@@ -1121,6 +1375,8 @@
       const branch = fileMenu.querySelector('.file-menu-branch');
       if (branch) {
         branch.addEventListener('mouseenter', () => {
+          const trigger = branch.querySelector('[data-action="new"]');
+          if (trigger && trigger.disabled) return;
           branch.classList.add('is-open');
           const submenu = branch.querySelector('.file-submenu');
           if (!submenu) return;
@@ -1143,9 +1399,17 @@
         else if (action === 'delete') openFileDeleteModal();
         else if (action === 'refresh') runFileAction(document.getElementById('file-refresh'), () => refreshSelection());
         else if (action === 'copy-path') {
-          const selected = selectedEntry();
-          copyPlainText(selected ? selected.remotePath : DEFAULT_REMOTE_DIR);
-          showToast('已复制路径');
+          const selected = selectedEntries();
+          if (!selected.length) {
+            copyPlainText(DEFAULT_REMOTE_DIR);
+            showToast('已复制路径');
+          } else if (selected.length === 1) {
+            copyPlainText(selected[0].remotePath);
+            showToast('已复制路径');
+          } else {
+            copyPlainText(selected.map(entry => entry.remotePath).join('\n'));
+            showToast(`已复制 ${selected.length} 条路径`);
+          }
         }
       });
       document.addEventListener('mousedown', event => {

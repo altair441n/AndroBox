@@ -194,6 +194,7 @@ button:focus,
 .file-menu-item:focus,
 .file-entry:focus,
 .file-twist:focus,
+.file-selection-clear:focus,
 .yadb-repo-link:focus {
   outline: none;
   box-shadow: none;
@@ -207,6 +208,7 @@ button:focus-visible,
 .file-menu-item:focus-visible,
 .file-entry:focus-visible,
 .file-twist:focus-visible,
+.file-selection-clear:focus-visible,
 .yadb-repo-link:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--primary-soft);
@@ -1844,6 +1846,72 @@ th {
   border-top-color: var(--primary);
 }
 
+.file-selection-bar {
+  margin-left: auto;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 2px 0 9px;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.file-selection-bar[hidden] {
+  display: none;
+}
+
+.file-selection-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.file-selection-clear {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.78;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.file-selection-clear svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.file-selection-clear:hover {
+  background-color: var(--primary-border);
+  opacity: 1;
+}
+
+.file-selection-clear:active {
+  background-color: rgba(23, 93, 220, 0.38);
+  opacity: 1;
+}
+
+.dark-mode .file-selection-clear:active {
+  background-color: rgba(76, 141, 255, 0.48);
+}
+
+.file-selection-clear:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-border);
+}
+
 .file-list {
   flex: 1 1 auto;
   min-height: 200px;
@@ -1868,6 +1936,7 @@ th {
   line-height: 24px;
   color: var(--text);
   cursor: default;
+  user-select: none;
   transition: background-color 0.08s ease;
 }
 
@@ -2020,9 +2089,23 @@ th {
 }
 
 .file-status {
-  padding: 5px 8px 7px;
+  display: flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--surface-subtle);
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 24px;
+  user-select: none;
+}
+
+.file-status:last-child {
+  border-bottom: none;
+}
+
+.file-status-text {
+  font-style: italic;
 }
 
 .file-status.is-danger {

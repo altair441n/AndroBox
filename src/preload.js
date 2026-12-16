@@ -217,9 +217,12 @@ window.services = {
   ensureRemoteDir: files.ensureRemoteDir,
   createRemoteFile: files.createRemoteFile,
   removeRemoteEntry: files.removeRemoteEntry,
+  removeRemoteEntries: files.removeRemoteEntries,
   pickFileDownloadDir: files.pickFileDownloadDir,
   inspectDownloadTarget: files.inspectDownloadTarget,
+  inspectDownloadTargets: files.inspectDownloadTargets,
   downloadRemoteEntry: files.downloadRemoteEntry,
+  downloadRemoteEntries: files.downloadRemoteEntries,
   pickFileUploadPaths: files.pickFileUploadPaths,
   uploadLocalFilesToDir: files.uploadLocalFilesToDir,
   uploadToPhoneDownload: files.uploadToPhoneDownload

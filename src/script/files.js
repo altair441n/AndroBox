@@ -217,6 +217,44 @@ async function removeRemoteEntry(deviceId, remotePath) {
   invalidateFileListCache(deviceId, listedPath, {parent: true});
 }
 
+function pruneNestedEntries(entries) {
+  const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+  const pathOf = item => normalizeRemotePath(typeof item === 'string' ? item : item.remotePath);
+  const selectedPaths = new Set(list.map(pathOf));
+  const seen = new Set();
+  return list.filter(item => {
+    const current = pathOf(item);
+    if (seen.has(current)) return false;
+    let cursor = parentRemotePath(current);
+    while (cursor && cursor !== '/') {
+      if (selectedPaths.has(cursor)) return false;
+      cursor = parentRemotePath(cursor);
+    }
+    seen.add(current);
+    return true;
+  });
+}
+
+async function removeRemoteEntries(deviceId, remotePaths) {
+  const targets = pruneNestedEntries(Array.isArray(remotePaths) ? remotePaths : [])
+    .map(item => normalizeRemotePath(item));
+  if (!targets.length) throw new Error('没有可删除的条目');
+  targets.forEach(listedPath => {
+    if (!listedPath.startsWith(`${DEFAULT_REMOTE_DIR}/`)) throw new Error('只能删除 /sdcard 下的条目');
+  });
+  const removedPaths = [];
+  for (const listedPath of targets) {
+    try {
+      await removeRemoteEntry(deviceId, listedPath);
+      removedPaths.push(listedPath);
+    } catch (error) {
+      error.removedPaths = removedPaths;
+      throw error;
+    }
+  }
+  return removedPaths;
+}
+
 function retainFileListCache(deviceIds) {
   const keep = new Set(deviceIds);
   [...fileListCache.keys()].forEach(key => {
@@ -276,13 +314,17 @@ async function createRemoteFile(deviceId, remotePath) {
 
 function refreshTargetPaths(selected, expandedPaths) {
   const expanded = expandedPaths || [];
-  if (!selected) return [DEFAULT_REMOTE_DIR, ...expanded];
-  const target = selected.entry.kind === 'dir' || selected.entry.kind === 'link'
-    ? selected.remotePath
-    : selected.parent;
-  const paths = [target];
-  expanded.forEach(item => {
-    if (item === target || String(item).startsWith(`${target}/`)) paths.push(item);
+  const items = Array.isArray(selected) ? selected.filter(Boolean) : (selected ? [selected] : []);
+  if (!items.length) return [DEFAULT_REMOTE_DIR, ...expanded];
+  const paths = [];
+  items.forEach(item => {
+    const target = item.entry.kind === 'dir' || item.entry.kind === 'link'
+      ? item.remotePath
+      : item.parent;
+    paths.push(target);
+    expanded.forEach(exp => {
+      if (exp === target || String(exp).startsWith(`${target}/`)) paths.push(exp);
+    });
   });
   return [...new Set(paths.map(item => normalizeRemotePath(item)))];
 }
@@ -470,11 +512,52 @@ function planDownloadName(name, existingNames, mode) {
   return name;
 }
 
-function downloadConflictMessage(item) {
-  if (item.directory) {
-    return `「${item.name}」已存在。将覆盖其中的同名文件，电脑上多出的文件会保留。副本将保存为「${item.copyName}」。`;
+function planDownloadNames(entries, existingNames, mode) {
+  const taken = new Set(existingNames || []);
+  const batchUsed = new Set();
+  const plan = [];
+  (Array.isArray(entries) ? entries : []).forEach(item => {
+    if (!item) return;
+    const entry = item.entry || item;
+    const name = assertSafeEntryName(entry.name);
+    let localName = name;
+    if (batchUsed.has(localName)) {
+      localName = uploadCopyName(name, taken);
+    } else if (taken.has(localName) && mode === 'copy') {
+      localName = uploadCopyName(name, taken);
+    }
+    taken.add(localName);
+    batchUsed.add(localName);
+    plan.push({
+      remotePath: item.remotePath,
+      name,
+      kind: entry.kind,
+      localName
+    });
+  });
+  return plan;
+}
+
+function downloadConflictMessage(conflicts) {
+  const list = Array.isArray(conflicts) ? conflicts : (conflicts ? [conflicts] : []);
+  if (list.length === 1) {
+    const item = list[0];
+    if (item.directory) {
+      return `「${item.name}」已存在。将覆盖其中的同名文件，电脑上多出的文件会保留。副本将保存为「${item.copyName}」。`;
+    }
+    return `「${item.name}」已存在。将覆盖原内容，副本将保存为「${item.copyName}」。`;
   }
-  return `「${item.name}」已存在。将覆盖原内容，副本将保存为「${item.copyName}」。`;
+  const folders = list.filter(item => item.directory);
+  const replacingFiles = list.length - folders.length;
+  const preview = list.slice(0, 3).map(item => `「${item.name}」保存为「${item.copyName}」`).join('，');
+  const rest = list.length > 3 ? `，等 ${list.length} 项` : '';
+  if (folders.length && !replacingFiles) {
+    return `有同名文件夹，将覆盖其中的同名文件，电脑上多出的文件会保留。副本将${preview}${rest}。`;
+  }
+  if (folders.length && replacingFiles) {
+    return `有同名项目。文件会覆盖原内容，文件夹会覆盖其中的同名文件，电脑上多出的文件会保留。副本将${preview}${rest}。`;
+  }
+  return `有同名项目，将覆盖原内容。副本将${preview}${rest}。`;
 }
 
 async function uploadToPhoneDownload(localPaths) {
@@ -602,6 +685,67 @@ async function downloadRemoteEntry(deviceId, remotePath, localDir, localName, ki
   await copyRemoteToLocal(deviceId, remotePath, path.join(safeDir, safeName), kind);
 }
 
+async function inspectDownloadTargets(localDir, entries) {
+  const safeDir = assertAuthorizedPath('file-download-dir', localDir, {
+    message: '保存目录未经用户选择或不在允许范围内'
+  });
+  const list = Array.isArray(entries) ? entries : [];
+  let names = [];
+  try {
+    names = await fsp.readdir(safeDir);
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') throw error;
+  }
+  const existingSet = new Set(names);
+  const copyPlan = planDownloadNames(list, names, 'copy');
+  const conflicts = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    const entry = item && (item.entry || item);
+    const entryName = assertSafeEntryName(entry && entry.name);
+    if (!existingSet.has(entryName)) continue;
+    let directory = entry.kind === 'dir';
+    if (entry.kind === 'link') {
+      try {
+        const stat = await fsp.lstat(path.join(safeDir, entryName));
+        directory = stat.isDirectory();
+      } catch (error) {
+        directory = false;
+      }
+    }
+    conflicts.push({
+      remotePath: item.remotePath,
+      name: entryName,
+      copyName: copyPlan[i].localName,
+      directory
+    });
+  }
+  return {existingNames: names, conflicts};
+}
+
+async function downloadRemoteEntries(deviceId, localDir, plan) {
+  const list = Array.isArray(plan) ? plan : [];
+  if (!list.length) throw new Error('没有可下载的文件');
+  const safeDir = assertAuthorizedPath('file-download-dir', localDir, {
+    consume: true,
+    message: '保存目录未经用户选择或不在允许范围内'
+  });
+  let downloaded = 0;
+  for (const item of list) {
+    const safeName = assertSafeEntryName(item && item.localName);
+    try {
+      await copyRemoteToLocal(deviceId, item.remotePath, path.join(safeDir, safeName), item.kind);
+      downloaded += 1;
+    } catch (error) {
+      const message = error.message || '复制到电脑失败';
+      const wrapped = new Error(list.length > 1 && !message.startsWith(`${safeName}:`) ? `${safeName}: ${message}` : message);
+      wrapped.downloadedCount = downloaded;
+      throw wrapped;
+    }
+  }
+  return downloaded;
+}
+
 async function pickFileUploadPaths() {
   requireUtoolsDialog();
   const result = utools.showOpenDialog({
@@ -652,6 +796,8 @@ module.exports = {
   invalidateFileListCache,
   retainFileListCache,
   removeRemoteEntry,
+  removeRemoteEntries,
+  pruneNestedEntries,
   formatEntrySize,
   deviceLabels,
   refreshTargetPaths,
@@ -659,6 +805,7 @@ module.exports = {
   uploadConflictMessage,
   uploadConflictAction,
   planDownloadName,
+  planDownloadNames,
   downloadConflictMessage,
   pullDestination,
   buildJunkCleanupScript,
@@ -670,7 +817,9 @@ module.exports = {
   uploadToPhoneDownload,
   pickFileDownloadDir,
   inspectDownloadTarget,
+  inspectDownloadTargets,
   downloadRemoteEntry,
+  downloadRemoteEntries,
   pickFileUploadPaths,
   uploadLocalFilesToDir,
   PHONE_DOWNLOAD_DIR

@@ -357,6 +357,12 @@
             <button id="file-hidden" class="btn file-tool" type="button" data-tip="显示隐藏项" aria-label="显示隐藏项" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1.18164 12C2.12215 6.87976 6.60812 3 12.0003 3C17.3924 3 21.8784 6.87976 22.8189 12C21.8784 17.1202 17.3924 21 12.0003 21C6.60812 21 2.12215 17.1202 1.18164 12ZM12.0003 18C16.1486 18 19.6605 15.2346 20.7103 12C19.6605 8.76538 16.1486 6 12.0003 6C7.85189 6 4.34005 8.76538 3.29023 12C4.34005 15.2346 7.85189 18 12.0003 18ZM12.0003 16C9.79113 16 8.00026 14.2091 8.00026 12C8.00026 9.79086 9.79113 8 12.0003 8C14.2094 8 16.0003 9.79086 16.0003 12C16.0003 14.2091 14.2094 16 12.0003 16ZM12.0003 14C13.1048 14 14.0003 13.1046 14.0003 12C14.0003 10.8954 13.1048 10 12.0003 10C10.8957 10 10.0003 10.8954 10.0003 12C10.0003 13.1046 10.8957 14 12.0003 14Z"></path><path class="file-hidden-slash" d="M4 20L20 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
             </button>
+            <div id="file-selection-bar" class="file-selection-bar" hidden>
+              <span id="file-selection-count" class="file-selection-count"></span>
+              <button id="file-clear-selection" class="file-selection-clear" type="button" data-tip="取消选择" aria-label="取消选择">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 10.5858L16.9497 5.63604L18.364 7.05025L13.4142 12L18.364 16.9497L16.9497 18.364L12 13.4142L7.05025 18.364L5.63604 16.9497L10.5858 12L5.63604 7.05025L7.05025 5.63604L12 10.5858Z"></path></svg>
+              </button>
+            </div>
           </div>
           <div id="file-list" class="file-list"></div>
         </div>

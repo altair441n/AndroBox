@@ -1,5 +1,9 @@
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const {describe, it} = require('node:test');
 const assert = require('node:assert/strict');
+const {replaceAuthorizedPaths} = require('../src/script/path-guard');
 const {
   normalizeRemotePath,
   parentRemotePath,
@@ -14,13 +18,18 @@ const {
   uploadConflictMessage,
   uploadConflictAction,
   planDownloadName,
+  planDownloadNames,
   downloadConflictMessage,
+  pruneNestedEntries,
   pullDestination,
   buildJunkCleanupScript,
   rememberFileList,
   getCachedFileList,
   invalidateFileListCache,
   removeRemoteEntry,
+  removeRemoteEntries,
+  inspectDownloadTargets,
+  downloadRemoteEntries,
   ensureRemoteDir,
   uploadToPhoneDownload,
   PHONE_DOWNLOAD_DIR
@@ -229,10 +238,104 @@ describe('device tabs', () => {
   it('refuses to delete the storage root or create dirs outside /sdcard', async () => {
     await assert.rejects(() => removeRemoteEntry('device-a', '/sdcard'), /只能删除 \/sdcard 下的条目/);
     await assert.rejects(() => removeRemoteEntry('device-a', '/'), /只能删除 \/sdcard 下的条目/);
+    await assert.rejects(() => removeRemoteEntries('device-a', []), /没有可删除的条目/);
+    await assert.rejects(() => removeRemoteEntries('device-a', ['/sdcard/a.txt', '/sdcard']), /只能删除 \/sdcard 下的条目/);
     await assert.rejects(() => ensureRemoteDir('device-a', '/data/local/tmp'), /只能在 \/sdcard 下创建目录/);
     await assert.rejects(() => ensureRemoteDir('device-a', '/'), /只能在 \/sdcard 下创建目录/);
     await assert.rejects(() => uploadToPhoneDownload([]), /没有可上传的文件/);
     assert.equal(PHONE_DOWNLOAD_DIR, '/sdcard/Download');
   });
+});
 
+describe('multi-select helpers', () => {
+  it('prunes nested paths without dropping sibling prefixes', () => {
+    const entries = [
+      {remotePath: '/sdcard/Download'},
+      {remotePath: '/sdcard/Download/a.txt'},
+      {remotePath: '/sdcard/Download/sub/b.txt'},
+      {remotePath: '/sdcard/Download2/c.txt'},
+      {remotePath: '/sdcard/Download'}
+    ];
+    assert.deepEqual(
+      pruneNestedEntries(entries).map(item => item.remotePath),
+      ['/sdcard/Download', '/sdcard/Download2/c.txt']
+    );
+  });
+
+  it('plans batch download names and disambiguates same-name items from different folders', () => {
+    const entries = [
+      {remotePath: '/sdcard/A/log.txt', entry: {name: 'log.txt', kind: 'file'}},
+      {remotePath: '/sdcard/B/log.txt', entry: {name: 'log.txt', kind: 'file'}},
+      {remotePath: '/sdcard/Photos', entry: {name: 'Photos', kind: 'dir'}}
+    ];
+    assert.deepEqual(
+      planDownloadNames(entries, ['log.txt', 'Photos'], 'copy').map(item => item.localName),
+      ['log 副本.txt', 'log 副本 2.txt', 'Photos 副本']
+    );
+    assert.deepEqual(
+      planDownloadNames(entries, ['log.txt', 'Photos'], 'replace').map(item => item.localName),
+      ['log.txt', 'log 副本.txt', 'Photos']
+    );
+  });
+
+  it('formats batch download conflict messages for files, folders, and mixed items', () => {
+    assert.equal(
+      downloadConflictMessage([
+        {name: 'a.txt', copyName: 'a 副本.txt', directory: false},
+        {name: 'b.txt', copyName: 'b 副本.txt', directory: false}
+      ]),
+      '有同名项目，将覆盖原内容。副本将「a.txt」保存为「a 副本.txt」，「b.txt」保存为「b 副本.txt」。'
+    );
+    assert.equal(
+      downloadConflictMessage([
+        {name: 'A', copyName: 'A 副本', directory: true},
+        {name: 'B', copyName: 'B 副本', directory: true}
+      ]),
+      '有同名文件夹，将覆盖其中的同名文件，电脑上多出的文件会保留。副本将「A」保存为「A 副本」，「B」保存为「B 副本」。'
+    );
+    assert.equal(
+      downloadConflictMessage([
+        {name: 'a.txt', copyName: 'a 副本.txt', directory: false},
+        {name: 'Photos', copyName: 'Photos 副本', directory: true}
+      ]),
+      '有同名项目。文件会覆盖原内容，文件夹会覆盖其中的同名文件，电脑上多出的文件会保留。副本将「a.txt」保存为「a 副本.txt」，「Photos」保存为「Photos 副本」。'
+    );
+  });
+
+  it('computes refresh targets for multiple selected entries', () => {
+    const expanded = ['/sdcard/Download', '/sdcard/Download/Camera', '/sdcard/Music'];
+    assert.deepEqual(
+      refreshTargetPaths([
+        {entry: {kind: 'dir', name: 'Download'}, parent: '/sdcard', remotePath: '/sdcard/Download'},
+        {entry: {kind: 'file', name: 'song.mp3'}, parent: '/sdcard/Music', remotePath: '/sdcard/Music/song.mp3'}
+      ], expanded),
+      ['/sdcard/Download', '/sdcard/Download/Camera', '/sdcard/Music']
+    );
+    assert.deepEqual(
+      refreshTargetPaths([], expanded),
+      ['/sdcard', '/sdcard/Download', '/sdcard/Download/Camera', '/sdcard/Music']
+    );
+  });
+
+  it('inspects batch download conflicts against an authorized local directory', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'androbox-files-'));
+    try {
+      fs.writeFileSync(path.join(tmpDir, 'a.txt'), 'hello');
+      fs.mkdirSync(path.join(tmpDir, 'Photos'));
+      replaceAuthorizedPaths('file-download-dir', [tmpDir]);
+      const result = await inspectDownloadTargets(tmpDir, [
+        {remotePath: '/sdcard/a.txt', entry: {name: 'a.txt', kind: 'file'}},
+        {remotePath: '/sdcard/b.txt', entry: {name: 'b.txt', kind: 'file'}},
+        {remotePath: '/sdcard/Photos', entry: {name: 'Photos', kind: 'dir'}}
+      ]);
+      assert.equal(result.conflicts.length, 2);
+      assert.deepEqual(result.conflicts, [
+        {remotePath: '/sdcard/a.txt', name: 'a.txt', copyName: 'a 副本.txt', directory: false},
+        {remotePath: '/sdcard/Photos', name: 'Photos', copyName: 'Photos 副本', directory: true}
+      ]);
+      await assert.rejects(() => downloadRemoteEntries('device-a', tmpDir, []), /没有可下载的文件/);
+    } finally {
+      fs.rmSync(tmpDir, {recursive: true, force: true});
+    }
+  });
 });
