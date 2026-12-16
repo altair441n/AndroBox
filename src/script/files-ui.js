@@ -1031,6 +1031,7 @@
         mkdirConfirm.disabled = !mkdirInput.value.trim();
       });
       mkdirInput.addEventListener('keydown', event => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Enter' && !mkdirConfirm.disabled) mkdirConfirm.click();
       });
       registerEscapeHandler('file-mkdir-modal', closeFileMkdirModal);

@@ -532,6 +532,7 @@ function initPairModal() {
     confirm.disabled = !/^\d{6}$/.test(input.value);
   });
   input.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter' && !confirm.disabled) confirm.click();
   });
   ui.registerEscapeHandler('wireless-pair-modal', closePairModal);
