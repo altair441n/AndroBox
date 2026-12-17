@@ -2340,11 +2340,17 @@ th {
 .app-picker-list {
   max-height: 260px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-right: 8px;
+  margin-right: -20px;
+  padding-right: 14px;
   margin-bottom: 12px;
+}
+
+.app-picker-list > * {
+  flex-shrink: 0;
 }
 
 .app-picker-item {
